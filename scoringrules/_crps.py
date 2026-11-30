@@ -2282,9 +2282,9 @@ def crps_normal(
     It is based on the following formulation from [1]_:
 
     .. math::
-        \mathrm{CRPS}(\mathcal{N}(\mu, \sigma), y) = \sigma \Bigl\{ \omega [\Phi(ω) - 1] + 2 \phi(\omega) - \frac{1}{\sqrt{\pi}} \Bigl\}
+        \mathrm{CRPS}(\mathcal{N}(\mu, \sigma), y) = \sigma \Bigl\{ \omega [2 \Phi(\omega) - 1] + 2 \phi(\omega) - \frac{1}{\sqrt{\pi}} \Bigr\}
 
-    where :math:`\Phi(ω)` and :math:`\phi(ω)` are respectively the CDF and PDF of the standard normal
+    where :math:`\Phi(\omega)` and :math:`\phi(\omega)` are respectively the CDF and PDF of the standard normal
     distribution at the normalized prediction error :math:`\omega = \frac{y - \mu}{\sigma}`.
 
     Parameters
@@ -2303,7 +2303,8 @@ def crps_normal(
     Returns
     -------
     crps : array_like
-        The CRPS between Normal(mu, sigma) and obs.
+        The CRPS between Normal(mu, sigma) and obs, with the broadcast shape
+        of ``obs``, ``mu``, and ``sigma``. The score has the same units as ``obs``.
 
     References
     ----------
