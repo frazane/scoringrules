@@ -338,22 +338,10 @@ def _supported_cases():
     }
 
 
-_UNSIGNED_WRAPS = pytest.mark.xfail(
-    strict=True,
-    reason="#176: the array path takes differences of unsigned integers in "
-    "their own dtype, which wraps around; the gufuncs cast to float first",
-)
-
-
 def _supported_params():
     for score in ["crps", "crps_w", "gksuv", "dssuv", "ess", "quantile"]:
         for case in _supported_cases():
-            marks = (
-                [_UNSIGNED_WRAPS]
-                if case == "uint8" and score in ("crps_w", "gksuv")
-                else []
-            )
-            yield pytest.param(score, case, marks=marks, id=f"{score}-{case}")
+            yield pytest.param(score, case, id=f"{score}-{case}")
 
 
 @pytest.mark.parametrize("score,case", _supported_params())
