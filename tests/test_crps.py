@@ -541,6 +541,18 @@ def test_crps_ensemble_sorted_paths_agree(estimator, weighted, paths_agree):
     np.testing.assert_allclose(res, expected, rtol=1e-12)
 
 
+def test_unsigned_ensemble_scores(backend):
+    mod = {"jax": "jax.numpy", "torch": "torch"}.get(backend, "numpy")
+    xp = pytest.importorskip(mod)
+    obs = xp.asarray([1, 5], dtype=xp.uint8)
+    fct = xp.asarray([[0, 2, 9], [3, 4, 8]], dtype=xp.uint8)
+
+    # With a single variable the energy score reduces to the CRPS.
+    expected = [4 / 3, 8 / 9]
+    assert_close(sr.crps_ensemble(obs, fct, estimator="nrg"), expected, backend)
+    assert_close(sr.es_ensemble(obs[..., None], fct[..., None]), expected, backend)
+
+
 @pytest.mark.parametrize("estimator", ESTIMATORS)
 def test_crps_ensemble_int_fct_float_weights(estimator, backend):
     # integer fct must not truncate float ens_w (it used to be cast to fct.dtype)
