@@ -1187,6 +1187,33 @@ def test_crps_hypergeometric(backend, to_backend):
     assert_inferred(res, backend)
     assert_close(res, 0.4469742, backend)
 
+    # test correctness against E|X - y| - E|X - X'| / 2, including more successes
+    # than failures (m > n), where the support extends beyond n
+    def crps_reference(y, m, n, k):
+        x = np.arange(k + 1)
+        p = st.hypergeom.pmf(x, m + n, m, k)
+        return np.sum(p * np.abs(x - y)) - 0.5 * np.sum(
+            np.outer(p, p) * np.abs(x[:, None] - x[None, :])
+        )
+
+    cases = [(5, 7, 2, 6), (6, 7, 2, 6), (4, 10, 3, 8), (3, 7, 5, 6), (0, 7, 2, 6)]
+    for y, m, n, k in cases:
+        res = sr.crps_hypergeometric(fa(y), fa(m), fa(n), fa(k))
+        assert_inferred(res, backend)
+        assert_close(res, crps_reference(y, m, n, k), backend)
+
+    # array-valued number of draws
+    obs, m, n, k = (
+        np.array([5, 4, 3]),
+        np.array([7, 10, 7]),
+        np.array([2, 3, 5]),
+        np.array([6, 8, 6]),
+    )
+    res = sr.crps_hypergeometric(fa(obs), fa(m), fa(n), fa(k))
+    assert_inferred(res, backend)
+    expected = np.array([crps_reference(*args) for args in zip(obs, m, n, k)])
+    assert_close(res, expected, backend)
+
 
 def test_crps_laplace(backend, to_backend):
     def fa(x):

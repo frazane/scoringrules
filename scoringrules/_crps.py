@@ -1793,7 +1793,7 @@ def crps_hypergeometric(
     It is based on the following formulation from [1]_:
 
     .. math::
-        \mathrm{CRPS}(F_{m, n, k}, y) = 2 \sum_{x = 0}^{n} f_{m,n,k}(x) (1\{y < x\}
+        \mathrm{CRPS}(F_{m, n, k}, y) = 2 \sum_{x = 0}^{k} f_{m,n,k}(x) (1\{y < x\}
         - F_{m,n,k}(x) + f_{m,n,k}(x)/2) (x - y),
 
     where :math:`f_{m, n, k}` and :math:`F_{m, n, k}` are the PDF and CDF of the hypergeometric
