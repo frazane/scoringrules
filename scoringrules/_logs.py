@@ -719,6 +719,9 @@ def logs_lognormal(
 
     This score is equivalent to the negative log likelihood of the log-normal distribution
 
+    The score is evaluated directly in log space to avoid density underflow
+    for observations far into either tail.
+
     Parameters
     ----------
     obs : array_like
@@ -871,6 +874,9 @@ def logs_normal(
     r"""Compute the logarithmic score (LS) for the normal distribution.
 
     This score is equivalent to the (negative) log likelihood (if `negative = True`)
+
+    The score is evaluated directly in log space to avoid density underflow
+    for observations far into either tail.
 
     Parameters
     ----------

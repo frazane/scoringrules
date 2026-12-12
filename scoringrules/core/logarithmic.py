@@ -1,3 +1,4 @@
+import math
 import typing as tp
 
 from scoringrules.core.stats import (
@@ -282,10 +283,9 @@ def lognormal(
     mulog, sigmalog, obs = map(xp.asarray, (mulog, sigmalog, obs))
     zind = obs <= 0.0
     obs = xp.where(zind, xp.nan, obs)
-    ω = (xp.log(obs) - mulog) / sigmalog
-    prob = _norm_pdf(ω, xp=xp) / sigmalog
-    s = xp.where(zind, float("inf"), -xp.log(prob / obs))
-    return s
+    log_obs = xp.log(obs)
+    score = normal(log_obs, mulog, sigmalog, xp=xp) + log_obs
+    return xp.where(zind, float("inf"), score)
 
 
 def mixnorm(
@@ -332,10 +332,10 @@ def normal(
     """Compute the logarithmic score for the normal distribution."""
     mu, sigma, obs = map(xp.asarray, (mu, sigma, obs))
 
-    constant = -1.0 if negative else 1.0
+    # Evaluate in log space so the density cannot underflow in the tails.
     ω = (obs - mu) / sigma
-    prob = _norm_pdf(ω, xp=xp) / sigma
-    return constant * xp.log(prob)
+    score = 0.5 * ω**2 + xp.log(sigma) + 0.5 * math.log(2 * math.pi)
+    return score if negative else -score
 
 
 def twopnormal(
