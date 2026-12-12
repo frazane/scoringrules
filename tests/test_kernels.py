@@ -423,19 +423,42 @@ def test_twgksuv_v_func_paths_agree(estimator, weighted, case, paths_agree):
 
 
 @pytest.mark.parametrize("weighted", [False, True], ids=["uw", "w"])
-@pytest.mark.parametrize("estimator", ["nrg", "akr", "akr_circperm"])
+@pytest.mark.parametrize("estimator", ESTIMATORS)
 def test_gksuv_nonfinite_members_paths_agree(estimator, weighted, paths_agree):
-    """NaN and +-inf members give the same NaN positions on both paths. nrg
-    evaluates k(x, x) on the diagonal, so an inf member gives NaN there.
-    fair is left out: its gufunc skips the diagonal and gives a finite score
-    for an inf member where the array path gives NaN, already on main."""
+    """NaN and +-inf members give the same NaN positions on both paths."""
     obs, fct, kwargs = uv_ensemble_inputs("default", 7, weighted)
     fct[0, 2] = np.nan
     fct[1, 3] = np.inf
     fct[2, 4] = -np.inf
     res, _ = paths_agree(sr.gksuv_ensemble, obs, fct, estimator=estimator, **kwargs)
-    if estimator == "nrg":
+    if estimator in ("nrg", "fair"):
         np.testing.assert_array_equal(np.isnan(res), [True, True, True, False, False])
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("weighted", [False, True], ids=["uw", "w"])
+@pytest.mark.parametrize("mv", [False, True], ids=["uv", "mv"])
+def test_fair_kernel_nonfinite_members(dtype, weighted, mv, paths_agree):
+    """Invalid members, including a zero-weight member, invalidate only their row."""
+    rng = np.random.default_rng(173)
+    obs = np.zeros((6, 2) if mv else 6, dtype=dtype)
+    fct = rng.normal(size=(6, 5, 2) if mv else (6, 5)).astype(dtype)
+    for row, member, value in [
+        (0, 0, np.nan),
+        (1, 2, np.inf),
+        (2, 4, -np.inf),
+        (3, 1, np.inf),
+    ]:
+        fct[(row, member, 1) if mv else (row, member)] = value
+    obs[4] = np.nan
+    kwargs = {}
+    if weighted:
+        weights = rng.uniform(0.1, 1.0, (6, 5)).astype(dtype)
+        weights[3, 1] = 0.0
+        kwargs["ens_w"] = weights
+    score = sr.gksmv_ensemble if mv else sr.gksuv_ensemble
+    res, _ = paths_agree(score, obs, fct, estimator="fair", **kwargs)
+    np.testing.assert_array_equal(np.isnan(res), [True, True, True, True, True, False])
 
 
 @pytest.mark.parametrize("case", _KS_MV_CASES)
