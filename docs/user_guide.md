@@ -133,3 +133,41 @@ This applies to:
   internally, so standard array-API calls such as `sr.backends["torch"].sum(x, axis=-1)`
   keep working until 1.0. Checking for a backend (`"torch" in sr.backends`,
   `sr.backends.available_backends`) does not warn.
+
+## Labeled and chunked arrays with xarray and Dask
+
+Use [`xarray.apply_ufunc`](https://docs.xarray.dev/en/stable/generated/xarray.apply_ufunc.html)
+to apply a score to labeled arrays. For Dask-backed input, use
+`dask="parallelized"` to run the score on NumPy chunks without computing the result
+immediately. Install `xarray` and `dask[array]` separately to run this example.
+
+For ensemble CRPS, `member` is a core dimension of the forecast only. xarray moves
+it to the last axis, where `crps_ensemble` expects it by default. Keep every
+ensemble in one chunk along `member`; other dimensions, such as `time`, can be
+split across chunks. The output retains the time labels and has no member dimension.
+
+```python
+import scoringrules as sr
+import xarray as xr
+from dask.base import is_dask_collection
+
+time = ["2025-01-01", "2025-01-02"]
+obs = xr.DataArray([1.0, 2.0], dims="time", coords={"time": time}).chunk({"time": 1})
+forecast = xr.DataArray(
+    [[0.0, 2.0], [1.0, 3.0]],
+    dims=("time", "member"),
+    coords={"time": time, "member": ["a", "b"]},
+).chunk({"time": 1, "member": -1})
+
+score = xr.apply_ufunc(
+    sr.crps_ensemble,
+    obs,
+    forecast,
+    input_core_dims=[[], ["member"]],
+    output_core_dims=[[]],
+    dask="parallelized",
+    output_dtypes=[float],
+)
+assert is_dask_collection(score.data)
+print(score.compute())  # [0.5, 0.5], indexed by time
+```
