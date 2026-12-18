@@ -230,13 +230,23 @@ def lazy_gufunc_getattr(package, attrs):
     return __getattr__
 
 
+def _promote_unsigned(x, other, xp):
+    # Ensemble scores subtract observations and members before averaging them.
+    if xp.isdtype(x.dtype, "unsigned integer"):
+        dtype = xp.float_dtype(x)
+        if xp.isdtype(other.dtype, "real floating"):
+            dtype = xp.result_type(x.dtype, other.dtype)
+        return xp.astype(x, dtype)
+    return x
+
+
 def univariate_array_check(obs, fct, m_axis, xp):
     obs, fct = xp.asarray(obs), xp.asarray(fct)
     m_axis = m_axis if m_axis >= 0 else fct.ndim + m_axis
     _shape_compatibility_check(obs, fct, m_axis)
     if m_axis != _M_AXIS_UV:
         fct = xp.moveaxis(fct, m_axis, _M_AXIS_UV)
-    return obs, fct
+    return _promote_unsigned(obs, fct, xp), _promote_unsigned(fct, obs, xp)
 
 
 def asarray_matching(*args, xp):
@@ -329,6 +339,7 @@ def multivariate_array_check(obs, fct, m_axis, v_axis, *, xp):
     m_axis = m_axis if m_axis >= 0 else fct.ndim + m_axis
     v_axis = v_axis if v_axis >= 0 else fct.ndim + v_axis
     _shape_compatibility_check(obs, fct, m_axis)
+    obs, fct = _promote_unsigned(obs, fct, xp), _promote_unsigned(fct, obs, xp)
     return _multivariate_shape_permute(obs, fct, m_axis, v_axis, xp=xp)
 
 
