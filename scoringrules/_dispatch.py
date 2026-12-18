@@ -38,8 +38,6 @@ _broken_numba_warned = False
 # float dtypes (native byte order) in which ``obs`` and ``fct`` are excluded,
 # ``None`` for all.
 AUTO_EXCLUDED = {
-    # the gufunc's median term differs from the array path (#140, fix in #141)
-    "weighted_interval_score": None,
     # numpy's float32 exp beats the gufunc on this O(M) work (0.4x)
     ("gksuv_ensemble", "akr"): frozenset({np.dtype(np.float32)}),
     ("gksuv_ensemble", "akr_circperm"): frozenset({np.dtype(np.float32)}),

@@ -139,7 +139,7 @@ def weighted_interval_score(
     :math:`1 - \alpha` prediction interval and :math:`w_k` is the according weight.
     The WIS is calculated for a set of (central) PIs and the predictive median.
     The weights are an optional parameter and default weight is the canonical
-    weight :math:`w_k = \frac{2}{\alpha_k}` and :math:`w_0 = 0.5`.
+    weight :math:`w_k = \frac{\alpha_k}{2}` and :math:`w_0 = 0.5`.
     For these weights, it holds that:
 
     .. math::
@@ -186,6 +186,18 @@ def weighted_interval_score(
     args = (obs, median, lower, upper, alpha, w_median, w_alpha)
 
     if numba:
+        # The gufunc wrapper allocates its output with the shape of obs.
+        batch = xp.broadcast_shapes(
+            obs.shape,
+            median.shape,
+            w_median.shape,
+            lower.shape[:-1],
+            upper.shape[:-1],
+            alpha.shape[:-1],
+            w_alpha.shape[:-1],
+        )
+        if obs.shape != batch:
+            args = (xp.broadcast_to(obs, batch), *args[1:])
         # the array path promotes every operand, so do the same before the gufunc
         dtype = xp.result_type(*(xp.float_dtype(a) for a in args))
         args = tuple(xp.astype(a, dtype) for a in args)

@@ -67,21 +67,34 @@ def test_interval_score(backend, to_backend):
         )
 
 
-## We use Bracher et al (2021) Eq. (3) to test the WIS
 def test_weighted_interval_score(backend, to_backend):
-    obs = np.zeros(N)
-    alpha = np.linspace(0.01, 0.99, 99)
+    # Approximate CRPS with 199 midpoint quantiles, including the median.
+    obs = to_backend(np.full(N, 0.4))
+    median = to_backend(np.zeros(N))
+    alpha = np.arange(1, 199, 2) / 199
     upper = st.norm(0, 1).ppf(np.tile(1 - alpha / 2, (N, 1)))
     lower = st.norm(0, 1).ppf(np.tile(alpha / 2, (N, 1)))
-    obs, alpha, upper, lower = map(to_backend, (obs, alpha, upper, lower))
+    alpha, upper, lower = map(to_backend, (alpha, upper, lower))
 
-    WIS = sr.weighted_interval_score(obs, obs, lower, upper, alpha)
+    WIS = sr.weighted_interval_score(obs, median, lower, upper, alpha)
     assert_inferred(WIS, backend)
     assert WIS.shape == (N,)
     CRPS = sr.crps_normal(obs, 0, 1)
     WIS, CRPS = map(np.asarray, (WIS, CRPS))
 
-    assert np.all(1 - WIS / CRPS <= 0.001 * CRPS)
+    np.testing.assert_allclose(WIS, CRPS, rtol=1e-4)
+
+
+@pytest.mark.parametrize("obs,expected", [(1.4, 0.338), (0.6, 0.218), (1.0, 0.058)])
+def test_weighted_interval_score_median_term(backend, to_backend, obs, expected):
+    # Bracher et al. (2021), Eq. (3): the weighted widths sum to 0.145.
+    # Add the distances outside each interval and half the absolute error
+    # from the median, then divide by 2.5.
+    args = map(to_backend, (obs, 1.0, [0.5, 0.8], [1.2, 1.1], [0.2, 0.5]))
+    res = sr.weighted_interval_score(*args)
+    assert_inferred(res, backend)
+    assert res.shape == ()
+    np.testing.assert_allclose(np.asarray(res), expected, rtol=1e-6)
 
 
 def test_weighted_interval_score_list_alpha(backend, to_backend):
@@ -135,11 +148,14 @@ def test_weighted_interval_score_grad_torch():
     torch.testing.assert_close(lower.grad, expected_l)
     # WIS with the default weights alpha/2, divided by K + 1/2
     lower.grad = upper.grad = None
-    sr.weighted_interval_score(obs, obs, lower, upper, alpha).sum().backward()
+    median = torch.tensor([0.3, 1.0], dtype=dt, requires_grad=True)
+    sr.weighted_interval_score(obs, median, lower, upper, alpha).sum().backward()
+    torch.testing.assert_close(
+        median.grad, 0.5 * torch.sign(median.detach() - obs) / 2.5
+    )
     torch.testing.assert_close(upper.grad, expected_u * (a / 2) / 2.5)
     torch.testing.assert_close(lower.grad, expected_l * (a / 2) / 2.5)
     # finite differences, also through the median term
-    median = torch.tensor([0.3, 1.0], dtype=dt, requires_grad=True)
     assert torch.autograd.gradcheck(
         lambda m, lo, up: sr.weighted_interval_score(obs, m, lo, up, alpha),
         (median, lower, upper),
@@ -167,9 +183,8 @@ def test_weighted_interval_score_numba_dispatch(backend, to_backend):
             assert_inferred(res, backend)
 
 
-@pytest.mark.parametrize("mode,n_calls", [("auto", 0), (True, 1)])
+@pytest.mark.parametrize("mode,n_calls", [("auto", 1), (True, 1), (False, 0)])
 def test_weighted_interval_score_numba_mode(mode, n_calls, requires_numba, monkeypatch):
-    # auto mode leaves WIS on the array path until #140 is fixed (#141)
     from scoringrules.core import interval
 
     calls = []
@@ -189,15 +204,14 @@ def test_weighted_interval_score_numba_mode(mode, n_calls, requires_numba, monke
     assert len(calls) == n_calls and isinstance(res, torch.Tensor)
 
 
-# The array path adds ``w_median * median`` where the gufunc adds
-# ``w_median * |obs - median|`` (#141), so the cases below set ``w_median=0`` to
-# compare everything else, and ``median_term`` checks the median term alone.
 WIS_CASES = (
     "default",
     "n1",
     "int_obs",
     "int_bounds",
     "scalar_obs",
+    "broadcast_obs",
+    "unsigned",
     "batch",
     "list_inputs",
     "weights",
@@ -224,19 +238,23 @@ def _wis_inputs(case, K=4, N=5, seed=0):
     if case == "int_bounds":
         lower, upper = np.floor(lower).astype(int), np.ceil(upper).astype(int)
     median = obs + rng.normal(size=batch)
-    kwargs = {"w_median": 0.0}
+    kwargs = {}
     if case == "weights":
         kwargs["w_alpha"] = rng.uniform(0.1, 1.0, size=K)
     elif case == "batched_alpha":  # one set of levels per sample (#168)
         alpha = np.sort(rng.uniform(0.05, 0.95, size=(*batch, K)), axis=-1)
     elif case == "batched_weights":
         kwargs["w_alpha"] = rng.uniform(0.1, 1.0, size=(*batch, K))
-    elif case == "w_median_array":  # zero, see the note above
-        kwargs["w_median"] = np.zeros(batch)
+    elif case == "w_median_array":
+        kwargs["w_median"] = rng.uniform(0.1, 1.0, size=batch)
     elif case == "median_term":
-        kwargs = {}
+        kwargs["w_median"] = 0.3
     if case == "scalar_obs":
         obs, median = float(obs), float(median)
+    elif case == "broadcast_obs":
+        obs = float(obs[0])
+    elif case == "unsigned":
+        obs, median = np.ones(batch, dtype=np.uint8), np.full(batch, 2, dtype=np.uint8)
     elif case == "zero_d_obs":
         obs, median, lower, upper = obs[0], median[0], lower[0], upper[0]
         obs, median = np.asarray(obs), np.asarray(median)
@@ -252,19 +270,7 @@ def _wis_inputs(case, K=4, N=5, seed=0):
     return args, kwargs
 
 
-def _wis_parity_params():
-    for case in WIS_CASES:
-        marks = ()
-        if case == "median_term":
-            marks = pytest.mark.xfail(
-                raises=AssertionError,
-                strict=True,
-                reason="#141: array WIS uses w_median * median, gufunc |obs - median|",
-            )
-        yield pytest.param(case, id=case, marks=marks)
-
-
-@pytest.mark.parametrize("case", _wis_parity_params())
+@pytest.mark.parametrize("case", WIS_CASES)
 def test_weighted_interval_score_paths_agree(case, paths_agree):
     args, kwargs = _wis_inputs(case)
     if case == "float32_alpha":  # the array path computes the alpha terms in float32
@@ -281,12 +287,10 @@ def test_weighted_interval_score_batched_alpha(paths_agree):
     alpha = np.sort(rng.uniform(0.1, 0.9, size=(n, k)), axis=-1)
     lower = obs[:, None] - rng.uniform(0.1, 2.0, size=(n, k))
     upper = obs[:, None] + rng.uniform(0.1, 2.0, size=(n, k))
-    res = paths_agree(
-        sr.weighted_interval_score, obs, median, lower, upper, alpha, w_median=0.0
-    )[1]
+    res = paths_agree(sr.weighted_interval_score, obs, median, lower, upper, alpha)[1]
     for i in range(n):
         expected = sr.weighted_interval_score(
-            obs[i], median[i], lower[i], upper[i], alpha[i], w_median=0.0
+            obs[i], median[i], lower[i], upper[i], alpha[i]
         )
         np.testing.assert_allclose(res[i], expected, rtol=1e-12)
 
@@ -306,7 +310,6 @@ def test_weighted_interval_score_float32_data_float64_alpha(paths_agree):
         lower,
         upper,
         alpha,
-        w_median=0.0,
         rtol=1e-7,
     )
     assert res_numba.dtype == res_numpy.dtype == np.float64
