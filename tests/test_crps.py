@@ -1218,6 +1218,13 @@ def test_crps_logis(backend, to_backend):
     assert_close(res, 0.5529776, backend)
 
 
+def test_crps_logistic_tails(backend, to_backend):
+    obs = to_backend(np.array([-1000.0, 0.0, 1000.0]))
+    res = sr.crps_logistic(obs, 0.0, 1.0)
+    assert_inferred(res, backend)
+    assert_close(res, [999.0, 2 * np.log(2.0) - 1, 999.0], backend)
+
+
 def test_crps_loglaplace(backend, to_backend):
     def fa(x):
         return to_backend(np.asarray(x, dtype=float))

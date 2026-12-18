@@ -565,10 +565,11 @@ def logistic(
     *,
     xp,
 ) -> "Array":
-    """Compute the CRPS for the normal distribution."""
+    """Compute the CRPS for the logistic distribution."""
     mu, sigma, obs = map(xp.asarray, (mu, sigma, obs))
     ω = (obs - mu) / sigma
-    return sigma * (ω - 2 * xp.log(_logis_cdf(ω, xp=xp)) - 1)
+    # Evaluate ω - 2 log F(ω) symmetrically so the lower tail never needs log(0).
+    return sigma * (2 * xp.logaddexp(ω / 2, -ω / 2) - 1)
 
 
 def loglaplace(
