@@ -162,7 +162,7 @@ def weighted_interval_score(
     w_median : float
         The weight for the median prediction. Defaults to 0.5.
     w_alpha : array_like
-        The weights for the PI. Defaults to `2/alpha`.
+        The weights for the PI. Defaults to `alpha/2`.
     backend : str, optional
         Deprecated, removed in 1.0. The array framework is inferred from the inputs;
         use ``scoringrules.set_config`` or ``scoringrules.config_context`` to control
@@ -170,8 +170,8 @@ def weighted_interval_score(
 
     Returns
     -------
-    score:
-        An array of interval scores with the same shape as `obs`.
+    score : array_like
+        Weighted interval scores with the broadcast batch shape of the inputs.
     """
     resolve_backend_arg(backend)
     arrays = (obs, median, lower, upper, alpha, w_median, w_alpha)
