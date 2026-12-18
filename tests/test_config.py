@@ -282,7 +282,7 @@ def test_auto_imports_numba_only_for_a_gufunc_call(requires_numba):
         with sr.config_context(numba=False):
             sr.crps_ensemble(obs, fct)
         seen["numba_false"] = "numba" in sys.modules
-        sr.weighted_interval_score(0.1, 0.0, [-1.0], [1.0], [0.2])  # excluded
+        sr.gksuv_ensemble(obs.astype(np.float32), fct.astype(np.float32), estimator="akr")
         seen["excluded"] = "numba" in sys.modules
         sr.crps_ensemble(obs, fct)
         seen["gufunc"] = "numba" in sys.modules
@@ -330,8 +330,8 @@ def _wis_args(dtype=np.float64):
 
 
 _EXCLUSION_CASES = {
-    "wis": (sr.weighted_interval_score, _wis_args(), {}, True),
-    "wis_f32": (sr.weighted_interval_score, _wis_args(np.float32), {}, True),
+    "wis": (sr.weighted_interval_score, _wis_args(), {}, False),
+    "wis_f32": (sr.weighted_interval_score, _wis_args(np.float32), {}, False),
     **{
         f"gksuv_{e}_{dt}": (
             sr.gksuv_ensemble,
