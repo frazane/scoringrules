@@ -271,6 +271,25 @@ def test_loglogistic(backend, fa):
     assert_close(res, 6.299409, backend)
 
 
+def test_normal_tail_log_scores(backend, fa):
+    # At 40 standard deviations the density underflows even in float64.
+    obs = fa([-80.0, 80.0])
+    expected = np.full(2, 800.0 + np.log(2.0 * np.sqrt(2.0 * np.pi)))
+    for negative in (True, False):
+        score = sr.logs_normal(obs, fa(0.0), fa(2.0), negative=negative)
+        assert_inferred(score, backend)
+        assert_close(score, expected if negative else -expected, backend)
+
+
+def test_lognormal_tail_log_scores(backend, fa):
+    # Include both tails and the log-Jacobian for non-unit observations.
+    log_obs = np.array([-2.0, 2.0])
+    score = sr.logs_lognormal(fa(np.exp(log_obs)), fa(0.0), fa(0.05))
+    expected = 800.0 + np.log(0.05 * np.sqrt(2.0 * np.pi)) + log_obs
+    assert_inferred(score, backend)
+    assert_close(score, expected, backend)
+
+
 def test_lognormal(backend, fa):
     res = sr.logs_lognormal(fa(3.0), fa(0.1), fa(0.9))
     assert_inferred(res, backend)
