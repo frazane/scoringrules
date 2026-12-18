@@ -500,9 +500,11 @@ def hypergeometric(
     M = m + n
     N = k
 
-    # if n is a scalar, x always has the same shape, which simplifies the computation
-    if xp.size(n) == 1:
-        x = xp.arange(0, n + 1, device=xp.device(n))
+    # The support is max(0, k - n), ..., min(k, m), which lies in 0, ..., k.
+    # _hypergeo_pdf is zero outside the support, so we sum over x = 0, ..., k.
+    # if k is a scalar, x always has the same shape, which simplifies the computation
+    if xp.size(k) == 1:
+        x = xp.arange(0, k + 1, device=xp.device(k))
         out_ndims = xp.max(
             xp.asarray([_input.ndim for _input in [obs, M, m, N]]), axis=0
         )
@@ -514,12 +516,12 @@ def hypergeometric(
             f_np * (xp.asarray((obs < x), dtype=float) - F_np + f_np / 2) * (x - obs),
             axis=0,
         )
-    # if n is an array, we need to loop over the elements
+    # if k is an array, we need to loop over the elements
     else:
         obs, M, m, N = xp.broadcast_arrays(obs, M, m, N)
         s = []
-        for i, _n in enumerate(n.reshape(-1)):
-            x = xp.arange(_n + 1, device=xp.device(_n))
+        for i, _k in enumerate(N.reshape(-1)):
+            x = xp.arange(_k + 1, device=xp.device(_k))
             f_np = _hypergeo_pdf(
                 x, M.reshape(-1)[i], m.reshape(-1)[i], N.reshape(-1)[i], xp=xp
             )
