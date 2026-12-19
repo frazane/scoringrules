@@ -280,8 +280,7 @@ MV_CASES = (
 )
 
 # NaN cases for the multivariate scores, kept out of ``MV_CASES`` because only
-# the energy scores take ``nan_policy``; the others drop it and check that NaN
-# propagates.
+# energy and Gaussian kernel scores take ``nan_policy``.
 MV_NAN_CASES = ("nan_propagate", "nan_omit", "nan_raise")
 
 

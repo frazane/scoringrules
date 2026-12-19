@@ -6,6 +6,7 @@ import scoringrules as sr
 
 from ._parity import (
     MV_CASES,
+    MV_NAN_CASES,
     UV_CASES,
     mv_ensemble_inputs,
     mv_v_func,
@@ -369,10 +370,10 @@ def test_ref_kernel_score_mv_matches_r():
     )
 
 
-# the kernel scores have no nan_policy: "nan_propagate" (with the policy
+# the univariate kernel scores have no nan_policy: "nan_propagate" (with the policy
 # dropped) checks that NaN propagates
 _KS_UV_CASES = [c for c in UV_CASES if not c.startswith("nan_")] + ["nan_propagate"]
-_KS_MV_CASES = [*MV_CASES, "nan_propagate"]
+_KS_MV_CASES = [*MV_CASES, *MV_NAN_CASES]
 
 
 @pytest.mark.parametrize("case", _KS_UV_CASES)
@@ -445,9 +446,19 @@ def test_gksuv_nonfinite_members_paths_agree(estimator, weighted, paths_agree):
 @pytest.mark.parametrize("score", ["gksmv_ensemble", "twgksmv_ensemble"])
 def test_gksmv_paths_agree(score, estimator, weighted, M, case, paths_agree):
     obs, fct, kwargs = mv_ensemble_inputs(case, M, weighted)
-    kwargs.pop("nan_policy", None)
     args = (mv_v_func,) if score == "twgksmv_ensemble" else ()
-    paths_agree(getattr(sr, score), obs, fct, *args, estimator=estimator, **kwargs)
+    raises = ValueError if case == "nan_raise" else None
+    if case == "nan_omit" and estimator in ("akr", "akr_circperm"):
+        raises = NotImplementedError
+    paths_agree(
+        getattr(sr, score),
+        obs,
+        fct,
+        *args,
+        estimator=estimator,
+        raises=raises,
+        **kwargs,
+    )
 
 
 @pytest.mark.parametrize("case", _KS_MV_CASES)
@@ -456,8 +467,8 @@ def test_gksmv_paths_agree(score, estimator, weighted, M, case, paths_agree):
 @pytest.mark.parametrize("score", ["owgksmv_ensemble", "vrgksmv_ensemble"])
 def test_weighted_gksmv_paths_agree(score, weighted, M, case, paths_agree):
     obs, fct, kwargs = mv_ensemble_inputs(case, M, weighted)
-    kwargs.pop("nan_policy", None)
-    paths_agree(getattr(sr, score), obs, fct, mv_w_func, **kwargs)
+    raises = ValueError if case == "nan_raise" else None
+    paths_agree(getattr(sr, score), obs, fct, mv_w_func, raises=raises, **kwargs)
 
 
 def _uv_w_func(x):
@@ -466,6 +477,33 @@ def _uv_w_func(x):
 
 def _mv_w_func(x):
     return 1.0 / (1.0 + x.mean() ** 2)
+
+
+@pytest.mark.parametrize(
+    "score, kwargs",
+    [
+        ("gksmv_ensemble", {}),
+        ("gksmv_ensemble", {"estimator": "fair"}),
+        ("twgksmv_ensemble", {"v_func": lambda x: x**2}),
+        ("owgksmv_ensemble", {"w_func": _mv_w_func}),
+        ("vrgksmv_ensemble", {"w_func": _mv_w_func}),
+    ],
+)
+def test_gksmv_nan_policy(score, kwargs, native):
+    fn = native(getattr(sr, score))
+    obs = np.array([[0.0, 0.0], [1.0, 2.0]])
+    fct = np.array([[0.0, 0.0], [1.0, np.nan], [2.0, 0.0], [9.0, 1.0]])
+    # Ensemble first, with one incomplete member and another missing weight.
+    forecasts = np.stack([fct, fct + 1], axis=1)
+    weights = np.array([[1.0, 2.0], [2.0, 1.0], [3.0, 1.0], [np.nan, np.nan]])
+    args = dict(m_axis=0, ens_w=weights, **kwargs)
+    assert np.isnan(np.asarray(fn(obs, forecasts, **args))).all()
+    with pytest.raises(ValueError, match="NaN"):
+        fn(obs, forecasts, nan_policy="raise", **args)
+
+    result = fn(obs, forecasts, nan_policy="omit", **args)
+    expected = fn(obs, forecasts[[0, 2]], m_axis=0, ens_w=weights[[0, 2]], **kwargs)
+    np.testing.assert_allclose(np.asarray(result), np.asarray(expected), atol=1e-6)
 
 
 def _gks_ens_w_inputs(mv, seed=0):
