@@ -79,9 +79,8 @@ sr.crps_ensemble(np.random.randn(5), np.random.randn(5, 11))  # numba gufunc if 
 Some inputs always take the array path, with or without numba: jax and torch arrays,
 masked arrays, bool, float16, longdouble and complex data, and objects that only
 provide `__array__`. Scores that have no gufunc always take it too. In the default
-mode a few combinations also stay on the array path because it is faster or more
-accurate there. At the moment these are `weighted_interval_score`, and the `akr` and `akr_circperm`
-estimators of `gksuv_ensemble` for float32 data.
+mode the `akr` and `akr_circperm` estimators of `gksuv_ensemble` also stay on the
+array path for float32 data because it is faster.
 
 Use `set_config` to change the mode for the whole process:
 

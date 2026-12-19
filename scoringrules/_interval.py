@@ -139,7 +139,7 @@ def weighted_interval_score(
     :math:`1 - \alpha` prediction interval and :math:`w_k` is the according weight.
     The WIS is calculated for a set of (central) PIs and the predictive median.
     The weights are an optional parameter and default weight is the canonical
-    weight :math:`w_k = \frac{2}{\alpha_k}` and :math:`w_0 = 0.5`.
+    weight :math:`w_k = \frac{\alpha_k}{2}` and :math:`w_0 = 0.5`.
     For these weights, it holds that:
 
     .. math::
@@ -162,7 +162,7 @@ def weighted_interval_score(
     w_median : float
         The weight for the median prediction. Defaults to 0.5.
     w_alpha : array_like
-        The weights for the PI. Defaults to `2/alpha`.
+        The weights for the PI. Defaults to `alpha/2`.
     backend : str, optional
         Deprecated, removed in 1.0. The array framework is inferred from the inputs;
         use ``scoringrules.set_config`` or ``scoringrules.config_context`` to control
@@ -170,8 +170,8 @@ def weighted_interval_score(
 
     Returns
     -------
-    score:
-        An array of interval scores with the same shape as `obs`.
+    score : array_like
+        Weighted interval scores with the broadcast batch shape of the inputs.
     """
     resolve_backend_arg(backend)
     arrays = (obs, median, lower, upper, alpha, w_median, w_alpha)
@@ -186,6 +186,18 @@ def weighted_interval_score(
     args = (obs, median, lower, upper, alpha, w_median, w_alpha)
 
     if numba:
+        # The gufunc wrapper allocates its output with the shape of obs.
+        batch = xp.broadcast_shapes(
+            obs.shape,
+            median.shape,
+            w_median.shape,
+            lower.shape[:-1],
+            upper.shape[:-1],
+            alpha.shape[:-1],
+            w_alpha.shape[:-1],
+        )
+        if obs.shape != batch:
+            args = (xp.broadcast_to(obs, batch), *args[1:])
         # the array path promotes every operand, so do the same before the gufunc
         dtype = xp.result_type(*(xp.float_dtype(a) for a in args))
         args = tuple(xp.astype(a, dtype) for a in args)

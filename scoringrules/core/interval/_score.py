@@ -32,7 +32,10 @@ def weighted_interval_score(
 ) -> "Array":
     """Weighted Interval Score for prediction interval PI[lower, upper]."""
     K = alpha.shape[-1]
+    # Subtract in floating point to avoid wraparound for integer observations.
+    if xp.isdtype(obs.dtype, "integral"):
+        obs = xp.astype(obs, xp.float_dtype(obs))
     IS = interval_score(obs[..., None], lower, upper, alpha)
     WIS = xp.sum(IS * w_alpha, axis=-1)
-    WIS = WIS + w_median * median
+    WIS = WIS + w_median * xp.abs(obs - median)
     return WIS / (K + 1 / 2)

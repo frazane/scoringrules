@@ -231,7 +231,7 @@ def test_unsupported_inputs_take_the_array_path(spec, obs, fct, case, gufunc_cal
         (
             sr.weighted_interval_score,
             (OBS, OBS, SFCT[:, :2], SFCT[:, 4:]),
-            {"alpha": _masked(np.array([0.2, 0.5]) * 3), "w_median": 0.0},
+            {"alpha": _masked(np.array([0.2, 0.5]) * 3)},
         ),
     ],
     ids=[
