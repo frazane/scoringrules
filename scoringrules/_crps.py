@@ -2378,7 +2378,8 @@ def crps_2pnormal(
     """
     resolve_backend_arg(backend)
     xp = get_namespace(obs, scale1, scale2, location)
-    obs, scale1, scale2, location = map(xp.asarray, (obs, scale1, scale2, location))
+    params = (scale1, scale2, location)
+    obs, scale1, scale2, location = map(xp.asarray, (obs, *params))
     # gtcnormal converts Python bounds and masses to float64 on NumPy.
     # Keep the default precision for lower-precision inputs to avoid rounding the tails.
     zero, one, inf = 0.0, 1.0, float("inf")
@@ -2394,7 +2395,19 @@ def crps_2pnormal(
     lmass = scale1 / (scale1 + scale2)
     z = xp.maximum(xp.zeros_like(d), d) / scale2
     s2 = scale2 * crps.gtcnormal(z, zero, one, zero, inf, lmass, zero, xp=xp)
-    return s1 + s2
+    score = s1 + s2
+
+    # Python floats become float64 arrays on NumPy. Round only the final score
+    # so that highly asymmetric scales do not round a mass to one prematurely.
+    if (
+        obs.dtype == xp.float32
+        and score.dtype != obs.dtype
+        and all(
+            type(p) is float or getattr(p, "dtype", None) == obs.dtype for p in params
+        )
+    ):
+        return xp.astype(score, obs.dtype)
+    return score
 
 
 def crps_poisson(
