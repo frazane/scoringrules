@@ -1407,6 +1407,38 @@ def test_crps_normal(backend, to_backend):
     assert not np.any(res - 0.0 > 0.0001)
 
 
+@pytest.mark.parametrize("python_params", [False, True])
+def test_crps_2pnormal_float32(backend, to_backend_float32, python_params):
+    obs = np.array([-0.7, 0.3, 1.2])
+    params = (obs, 0.8, 1.2, 0.1)
+    args = [to_backend_float32(x) for x in params]
+    if python_params:
+        args[1:] = params[1:]
+    res = sr.crps_2pnormal(*args)
+    assert_inferred(res, backend)
+    assert res.dtype == args[0].dtype
+    assert_close(res, sr.crps_2pnormal(*params), backend)
+
+
+def test_crps_2pnormal_python_floats():
+    obs = np.array([0.3], dtype=np.float32)
+    scale = np.array([[1.0], [2.0]], dtype=np.float32)
+    res = sr.crps_2pnormal(obs, scale, 1e8, 0.1)
+    assert res.dtype == np.float32
+    assert np.isfinite(res).all()
+    expected = sr.crps_2pnormal(
+        obs.astype(np.float64), scale.astype(np.float64), 1e8, 0.1
+    )
+    np.testing.assert_allclose(res, expected, rtol=1e-5)
+    assert sr.crps_2pnormal(obs, scale, np.float64(1.2), 0.1).dtype == np.float64
+
+
+def test_crps_2pnormal_float16_asymmetric_scales():
+    args = [np.array([x], dtype=np.float16) for x in (0.3, 0.005, 0.6, 0.1)]
+    expected = sr.crps_2pnormal(*(x.astype(np.float64) for x in args))
+    np.testing.assert_allclose(sr.crps_2pnormal(*args), expected, rtol=1e-3)
+
+
 def test_crps_2pnormal(backend, to_backend):
     obs0 = np.random.randn(N)
     mu = obs0 + np.random.randn(N) * 0.1
