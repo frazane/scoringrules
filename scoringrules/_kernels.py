@@ -8,6 +8,7 @@ from scoringrules._dispatch import (
 from scoringrules.backend import get_namespace
 from scoringrules.core import kernels
 from scoringrules.core.utils import (
+    apply_nan_policy_ens_mv,
     asarray_matching,
     estimator_check,
     multivariate_array_check,
@@ -21,7 +22,7 @@ from scoringrules.core.utils import (
 )
 
 if tp.TYPE_CHECKING:
-    from scoringrules.core.typing import Array, ArrayLike, Backend
+    from scoringrules.core.typing import Array, ArrayLike, Backend, NanPolicy
 
 
 _KS_ESTIMATORS = ("nrg", "fair", "akr", "akr_circperm")
@@ -377,6 +378,7 @@ def gksmv_ensemble(
     v_axis: int = -1,
     *,
     ens_w: "Array" = None,
+    nan_policy: "NanPolicy" = "propagate",
     estimator: str = "nrg",
     backend: "Backend" = None,
 ) -> "Array":
@@ -416,6 +418,10 @@ def gksmv_ensemble(
         Default is equal weighting. Weights are normalised so that they sum to one across the ensemble members.
     estimator : str
         Indicates the estimator to be used.
+    nan_policy : {'propagate', 'omit', 'raise'}, default 'propagate'
+        Propagate NaNs, omit members with a NaN in any variable or weight,
+        or raise a ValueError. Missing observations are never omitted.
+        Omission is not supported for the AKR estimators.
     backend : str, optional
         Deprecated, removed in 1.0. The array framework is inferred from the inputs;
         use ``scoringrules.set_config`` or ``scoringrules.config_context`` to control
@@ -430,8 +436,18 @@ def gksmv_ensemble(
     numba = use_numba(("gksmv_ensemble", estimator), backend, obs, fct, aux=(ens_w,))
     xp = get_namespace(obs, fct)
     obs, fct = multivariate_array_check(obs, fct, m_axis, v_axis, xp=xp)
+    obs, fct, ens_w = apply_nan_policy_ens_mv(
+        obs,
+        fct,
+        nan_policy,
+        ens_w,
+        estimator=estimator,
+        m_axis=m_axis,
+        v_axis=v_axis,
+        xp=xp,
+    )
     if ens_w is not None:
-        ens_w = multivariate_weight_check(ens_w, fct, m_axis, v_axis, xp=xp)
+        ens_w = multivariate_weight_check(ens_w, fct, -2, -1, xp=xp)
 
     if numba:
         estimator_check(estimator, _KS_ESTIMATORS)
@@ -451,6 +467,7 @@ def twgksmv_ensemble(
     v_axis: int = -1,
     *,
     ens_w: "Array" = None,
+    nan_policy: "NanPolicy" = "propagate",
     estimator: str = "nrg",
     backend: "Backend" = None,
 ) -> "Array":
@@ -489,6 +506,10 @@ def twgksmv_ensemble(
         Default is equal weighting. Weights are normalised so that they sum to one across the ensemble members.
     estimator : str
         Indicates the estimator to be used.
+    nan_policy : {'propagate', 'omit', 'raise'}, default 'propagate'
+        Propagate NaNs, omit members with a NaN in any variable or weight,
+        or raise a ValueError. Missing observations are never omitted.
+        Omission is not supported for the AKR estimators.
     backend : str, optional
         Deprecated, removed in 1.0. The array framework is inferred from the inputs;
         use ``scoringrules.set_config`` or ``scoringrules.config_context`` to control
@@ -508,6 +529,7 @@ def twgksmv_ensemble(
         m_axis=m_axis,
         v_axis=v_axis,
         ens_w=ens_w,
+        nan_policy=nan_policy,
         estimator=estimator,
         backend=backend,
     )
@@ -521,6 +543,7 @@ def owgksmv_ensemble(
     v_axis: int = -1,
     *,
     ens_w: "Array" = None,
+    nan_policy: "NanPolicy" = "propagate",
     backend: "Backend" = None,
 ) -> "Array":
     r"""Compute the multivariate Outcome-Weighted Gaussian Kernel Score (owGKS) for a finite ensemble.
@@ -569,6 +592,9 @@ def owgksmv_ensemble(
     ens_w : array_like
         Weights assigned to the ensemble members. Array with one less dimension than fct (without the v_axis dimension).
         Default is equal weighting. Weights are normalised so that they sum to one across the ensemble members.
+    nan_policy : {'propagate', 'omit', 'raise'}, default 'propagate'
+        Propagate NaNs, omit members with a NaN in any variable or weight,
+        or raise a ValueError. Missing observations are never omitted.
     backend : str, optional
         Deprecated, removed in 1.0. The array framework is inferred from the inputs;
         use ``scoringrules.set_config`` or ``scoringrules.config_context`` to control
@@ -583,10 +609,13 @@ def owgksmv_ensemble(
     numba = use_numba("owgksmv_ensemble", backend, obs, fct, aux=(ens_w,))
     xp = get_namespace(obs, fct)
     obs, fct = multivariate_array_check(obs, fct, m_axis, v_axis, xp=xp)
+    obs, fct, ens_w = apply_nan_policy_ens_mv(
+        obs, fct, nan_policy, ens_w, m_axis=m_axis, v_axis=v_axis, xp=xp
+    )
     obs_w, fct_w = mv_weighted_score_weights(obs, fct, w_func, xp=xp)
     numba = numba and gufunc_inputs_supported(obs_w, fct_w)  # e.g. masked w_func output
     if ens_w is not None:
-        ens_w = multivariate_weight_check(ens_w, fct, m_axis, v_axis, xp=xp)
+        ens_w = multivariate_weight_check(ens_w, fct, -2, -1, xp=xp)
 
     if numba:
         if ens_w is None:
@@ -605,6 +634,7 @@ def vrgksmv_ensemble(
     v_axis: int = -1,
     *,
     ens_w: "Array" = None,
+    nan_policy: "NanPolicy" = "propagate",
     backend: "Backend" = None,
 ) -> "Array":
     r"""Compute the Vertically Re-scaled Gaussian Kernel Score (vrGKS) for a finite multivariate ensemble.
@@ -643,6 +673,9 @@ def vrgksmv_ensemble(
     ens_w : array_like
         Weights assigned to the ensemble members. Array with one less dimension than fct (without the v_axis dimension).
         Default is equal weighting. Weights are normalised so that they sum to one across the ensemble members.
+    nan_policy : {'propagate', 'omit', 'raise'}, default 'propagate'
+        Propagate NaNs, omit members with a NaN in any variable or weight,
+        or raise a ValueError. Missing observations are never omitted.
     backend : str, optional
         Deprecated, removed in 1.0. The array framework is inferred from the inputs;
         use ``scoringrules.set_config`` or ``scoringrules.config_context`` to control
@@ -657,10 +690,13 @@ def vrgksmv_ensemble(
     numba = use_numba("vrgksmv_ensemble", backend, obs, fct, aux=(ens_w,))
     xp = get_namespace(obs, fct)
     obs, fct = multivariate_array_check(obs, fct, m_axis, v_axis, xp=xp)
+    obs, fct, ens_w = apply_nan_policy_ens_mv(
+        obs, fct, nan_policy, ens_w, m_axis=m_axis, v_axis=v_axis, xp=xp
+    )
     obs_w, fct_w = mv_weighted_score_weights(obs, fct, w_func, xp=xp)
     numba = numba and gufunc_inputs_supported(obs_w, fct_w)  # e.g. masked w_func output
     if ens_w is not None:
-        ens_w = multivariate_weight_check(ens_w, fct, m_axis, v_axis, xp=xp)
+        ens_w = multivariate_weight_check(ens_w, fct, -2, -1, xp=xp)
 
     if numba:
         if ens_w is None:
