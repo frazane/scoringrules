@@ -1,6 +1,6 @@
 import typing as tp
 
-from array_api_compat import is_jax_array
+from array_api_compat import is_numpy_array
 
 from scoringrules._dispatch import (
     gufunc_inputs_supported,
@@ -223,7 +223,7 @@ def twvs_ensemble(
         # the affected variable. Retain missingness for the whole vector.
         mask = xp.isnan(xp.asarray(x))
         transformed = v_func(x)
-        if not is_jax_array(mask) and not xp.any(mask):
+        if is_numpy_array(mask) and not xp.any(mask):
             return transformed
         return xp.where(
             xp.any(mask, axis=axis, keepdims=True), float("nan"), transformed
