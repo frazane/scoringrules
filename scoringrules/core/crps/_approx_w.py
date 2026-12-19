@@ -57,11 +57,20 @@ def _crps_ensemble_nrg_w(obs: "Array", fct: "Array", w: "Array", *, xp) -> "Arra
 
 def _crps_ensemble_pwm_w(obs: "Array", fct: "Array", w: "Array", *, xp) -> "Array":
     """CRPS estimator based on the probability weighted moment (PWM) form."""
-    w_sum = xp.cumsum(w, axis=-1)
-    expected_diff = xp.sum(xp.abs(obs[..., None] - fct) * w, axis=-1)
-    β_0 = xp.sum(fct * w, axis=-1)
-    β_1 = xp.sum(fct * w * (w_sum - w), axis=-1) / (1 - xp.sum(w * w, axis=-1))
-    return expected_diff + β_0 - 2.0 * β_1
+    # Center both moments on the observation to avoid cancellation.
+    delta = xp.astype(fct, xp.float_dtype(fct), copy=False) - obs[..., None]
+    # Scale equal members to unit counts so the extreme ranks cancel exactly.
+    # Pair counts can overflow float16 with just 365 members.
+    if w.dtype == xp.float16:
+        w = xp.astype(w, xp.float32)
+    mass = w / xp.max(w, axis=-1, keepdims=True) if w.shape[-1] else w
+    # Weight each sorted member by all pairs for which it is the maximum.
+    prefix = xp.cumsum(mass[..., :-1], axis=-1)
+    pairs = xp.concat((xp.zeros_like(mass[..., :1]), mass[..., 1:] * prefix), axis=-1)
+    weight = mass / xp.sum(mass, axis=-1, keepdims=True)
+    coeff = weight - pairs / xp.sum(pairs, axis=-1, keepdims=True)
+    score = xp.sum(weight * xp.abs(delta) + coeff * delta, axis=-1)
+    return xp.astype(score, delta.dtype, copy=False)
 
 
 def _crps_ensemble_qd_w(obs: "Array", fct: "Array", w: "Array", *, xp) -> "Array":
