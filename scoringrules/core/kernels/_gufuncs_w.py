@@ -55,6 +55,10 @@ def _ks_ensemble_uv_w_fair_gufunc(
     e_2 = 0
 
     for i in range(M):
+        # The fair estimator skips k(x, x), which otherwise propagates infinity.
+        if not np.isfinite(fct[i]):
+            out[0] = np.nan
+            return
         e_1 += _gauss_kern_uv(fct[i], obs) * w[i]
         for j in range(i + 1, M):
             e_2 += _gauss_kern_uv(fct[i], fct[j]) * w[i] * w[j]
@@ -223,6 +227,10 @@ def _ks_ensemble_mv_w_fair_gufunc(
     for i in range(M):
         s1 = 0.0
         for d in range(D):
+            # No diagonal kernel is evaluated by the fair estimator.
+            if not np.isfinite(fct[i, d]):
+                out[0] = np.nan
+                return
             t = float(fct[i, d] - obs[d])
             s1 += t * t
         e_1 += math.exp(-0.5 * s1) * w[i]
