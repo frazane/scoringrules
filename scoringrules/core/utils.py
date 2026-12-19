@@ -459,7 +459,7 @@ def _mv_weights_ensemble_last(ens_w, fct, m_axis, v_axis, *, xp):
     ``m_axis`` and ``v_axis`` describe the forecast layout the weights follow:
     ``ens_w`` is that layout without the variables axis, so its ensemble axis
     shifts down by one when ``v_axis`` comes before ``m_axis``. ``fct`` is
-    only used for its rank, dtype and device.
+    used for its shape, dtype and device.
     """
     ens_w = asarray_like(ens_w, fct, xp=xp)
     if ens_w.ndim != fct.ndim - 1:
@@ -470,7 +470,13 @@ def _mv_weights_ensemble_last(ens_w, fct, m_axis, v_axis, *, xp):
     m_axis = m_axis if m_axis >= 0 else fct.ndim + m_axis
     v_axis = v_axis if v_axis >= 0 else fct.ndim + v_axis
     w_axis = m_axis - 1 if v_axis < m_axis else m_axis
-    return xp.moveaxis(ens_w, w_axis, -1)
+    ens_w = xp.moveaxis(ens_w, w_axis, -1)
+    if ens_w.shape != fct.shape[:-1]:
+        raise ValueError(
+            f"Shape of weights {ens_w.shape} is not compatible with forecast "
+            f"shape {fct.shape}"
+        )
+    return ens_w
 
 
 def multivariate_weight_check(ens_w, fct, m_axis, v_axis, *, xp):
@@ -485,11 +491,6 @@ def multivariate_weight_check(ens_w, fct, m_axis, v_axis, *, xp):
     if ens_w is None:
         return None
     ens_w = _mv_weights_ensemble_last(ens_w, fct, m_axis, v_axis, xp=xp)
-    if ens_w.shape != fct.shape[:-1]:
-        raise ValueError(
-            f"Shape of weights {ens_w.shape} is not compatible with forecast "
-            f"shape {fct.shape}"
-        )
     if xp.any(ens_w < 0):
         raise ValueError("`ens_w` contains negative entries")
     return ens_w / xp.sum(ens_w, axis=-1, keepdims=True)
