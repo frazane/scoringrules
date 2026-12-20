@@ -66,6 +66,11 @@ sr.crps_normal(torch.tensor([0.1]), mu, torch.tensor([1.0]))  # torch tensor out
 Inputs must come from a single framework; mixing (e.g. a numpy observation with a
 torch forecast) raises an error.
 
+To prevent wraparound, ensemble scores cast unsigned integer observations and
+forecasts to floating point before subtraction. If neither input is floating
+point, the cast uses the framework's default float. Integers can lose precision
+when their magnitude exceeds `2**53` for `float64` or `2**24` for `float32`.
+
 ### The numba fast path
 
 For numpy inputs, scoringrules uses compiled [numba](https://numba.pydata.org/)
