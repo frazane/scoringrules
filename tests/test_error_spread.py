@@ -33,7 +33,7 @@ def test_error_spread_score(backend, to_backend):
     fct = np.sqrt(np.arange(ENSEMBLE_SIZE))
     res = sr.error_spread_score(to_backend(obs), to_backend(fct))
     assert_inferred(res, backend)
-    assert np.isclose(np.asarray(res), 1.7942340)
+    assert np.isclose(np.asarray(res), 0.0021251842)
 
     # approx zero when perfect forecast
     obs = np.random.randn(N)
@@ -42,6 +42,29 @@ def test_error_spread_score(backend, to_backend):
     assert_inferred(res, backend)
     res = np.asarray(res)
     assert not np.any(res - 0.0 > 0.0001)
+
+
+def _ess_reference(obs, fct):
+    """Error spread score of Christensen et al. (2015) in plain numpy."""
+    M = fct.shape[-1]
+    m = fct.mean(axis=-1)
+    s = fct.std(axis=-1, ddof=1)
+    g = (
+        M
+        / ((M - 1) * (M - 2))
+        * np.sum(((fct - m[..., None]) / s[..., None]) ** 3, axis=-1)
+    )
+    e = m - obs
+    return (s**2 - e**2 - e * s * g) ** 2
+
+
+@pytest.mark.parametrize("M", (3, 5, 11, 50, 200))
+def test_error_spread_score_matches_reference(backend, to_backend, M):
+    rng = np.random.default_rng(M)
+    obs = rng.normal(size=N)
+    fct = rng.gamma(2.0, 1.0, size=(N, M)) - 2.0
+    res = sr.error_spread_score(to_backend(obs), to_backend(fct))
+    np.testing.assert_allclose(np.asarray(res), _ess_reference(obs, fct), rtol=1e-5)
 
 
 # error_spread_score has no nan_policy: NaN inputs propagate, so of the nan cases
