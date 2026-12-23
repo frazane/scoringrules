@@ -45,10 +45,9 @@ def beta(
     if special_limits:
         obs = (obs - lower) / (upper - lower)
 
-    I_ab = xp.betainc(a, b, obs)
-    I_a1b = xp.betainc(a + 1, b, obs)
-    F_ab = xp.minimum(xp.maximum(I_ab, 0), 1)
-    F_a1b = xp.minimum(xp.maximum(I_a1b, 0), 1)
+    obs_cdf = xp.clip(obs, 0, 1)
+    F_ab = xp.betainc(a, b, obs_cdf)
+    F_a1b = xp.betainc(a + 1, b, obs_cdf)
     bet_rat = 2 * xp.beta(2 * a, 2 * b) / (a * xp.beta(a, b) ** 2)
     s = obs * (2 * F_ab - 1) + (a / (a + b)) * (1 - 2 * F_a1b - bet_rat)
 
@@ -574,6 +573,15 @@ def logistic(
     return sigma * (2 * xp.logaddexp(ω / 2, -ω / 2) - 1)
 
 
+def _standardized_log_obs(obs, location, scale, *, xp):
+    nonpositive = obs <= 0.0
+    # Supply finite inputs for entries whose CDF will be set to zero.
+    safe_obs = xp.where(nonpositive, xp.ones_like(obs), obs)
+    centered = xp.where(nonpositive, 0.0, xp.log(safe_obs) - location)
+    safe_scale = xp.where(nonpositive, 1.0, scale)
+    return centered / safe_scale, nonpositive
+
+
 def loglaplace(
     obs: "ArrayLike",
     locationlog: "ArrayLike",
@@ -585,25 +593,16 @@ def loglaplace(
     obs, mulog, sigmalog = map(xp.asarray, (obs, locationlog, scalelog))
     obs, mulog, sigmalog = xp.broadcast_arrays(obs, mulog, sigmalog)
 
-    logx_norm = (xp.log(obs) - mulog) / sigmalog
+    logx_norm, nonpositive = _standardized_log_obs(obs, mulog, sigmalog, xp=xp)
+    left = nonpositive | (logx_norm < 0.0)
+    tail = 0.5 * xp.exp(xp.where(left, logx_norm, -logx_norm))
+    F = xp.where(nonpositive, 0.0, xp.where(left, tail, 1 - tail))
 
-    cond_0 = obs <= 0.0
-    cond_1 = obs < xp.exp(mulog)
-
-    F_case_0 = xp.asarray(cond_0, dtype=int)
-    F_case_1 = xp.asarray(~cond_0 & cond_1, dtype=int)
-    F_case_2 = xp.asarray(~cond_1, dtype=int)
-    F = (
-        F_case_0 * 0.0
-        + F_case_1 * (0.5 * xp.exp(logx_norm))
-        + F_case_2 * (1 - 0.5 * xp.exp(-logx_norm))
+    A = xp.where(
+        left,
+        (1 - (2 * F) ** (1 + sigmalog)) / (1 + sigmalog),
+        ((2 * (1 - F)) ** (1 - sigmalog) - 1) / (1 - sigmalog),
     )
-
-    A_case_0 = xp.asarray(cond_1, dtype=int)
-    A_case_1 = xp.asarray(~cond_1, dtype=int)
-    A = A_case_0 * 1 / (1 + sigmalog) * (
-        1 - (2 * F) ** (1 + sigmalog)
-    ) + A_case_1 * -1 / (1 - sigmalog) * (1 - (2 * (1 - F)) ** (1 - sigmalog))
 
     s = obs * (2 * F - 1) + xp.exp(mulog) * (A + sigmalog / (4 - sigmalog**2))
     return s
@@ -618,7 +617,8 @@ def loglogistic(
 ) -> "Array":
     """Compute the CRPS for the log-logistic distribution."""
     mulog, sigmalog, obs = map(xp.asarray, (mulog, sigmalog, obs))
-    F_ms = 1 / (1 + xp.exp(-(xp.log(obs) - mulog) / sigmalog))
+    logx_norm, nonpositive = _standardized_log_obs(obs, mulog, sigmalog, xp=xp)
+    F_ms = xp.where(nonpositive, 0.0, 1 / (1 + xp.exp(-logx_norm)))
     b = xp.beta(1 + sigmalog, 1 - sigmalog)
     I_B = xp.betainc(1 + sigmalog, 1 - sigmalog, F_ms)
     s = obs * (2 * F_ms - 1) - xp.exp(mulog) * b * (2 * I_B + sigmalog - 1)
@@ -634,10 +634,12 @@ def lognormal(
 ) -> "Array":
     """Compute the CRPS for the lognormal distribution."""
     mulog, sigmalog, obs = map(xp.asarray, (mulog, sigmalog, obs))
-    ω = (xp.log(obs) - mulog) / sigmalog
+    ω, nonpositive = _standardized_log_obs(obs, mulog, sigmalog, xp=xp)
+    F = xp.where(nonpositive, 0.0, _norm_cdf(ω, xp=xp))
+    F_shifted = xp.where(nonpositive, 0.0, _norm_cdf(ω - sigmalog, xp=xp))
     ex = 2 * xp.exp(mulog + sigmalog**2 / 2)
-    return obs * (2.0 * _norm_cdf(ω, xp=xp) - 1) - ex * (
-        _norm_cdf(ω - sigmalog, xp=xp) + _norm_cdf(sigmalog / xp.sqrt(2.0), xp=xp) - 1
+    return obs * (2.0 * F - 1) - ex * (
+        F_shifted + _norm_cdf(sigmalog / xp.sqrt(2.0), xp=xp) - 1
     )
 
 

@@ -600,7 +600,7 @@ def crps_beta(
     Parameters
     ----------
     obs : array_like
-        The observed values.
+        The observed values. Values outside the forecast bounds are supported.
     a: array_like
         First shape parameter of the forecast beta distribution.
     b: array_like
@@ -1976,7 +1976,7 @@ def crps_loglaplace(
     Parameters
     ----------
     obs : array_like
-        Observed values.
+        Observed values. Nonpositive observations are supported.
     locationlog : array_like
         Location parameter of the forecast log-laplace distribution.
     scalelog : array_like
@@ -2039,7 +2039,7 @@ def crps_loglogistic(
     Parameters
     ----------
     obs : array_like
-        The observed values.
+        The observed values. Nonpositive observations are supported.
     mulog : array_like
         Location parameter of the log-logistic distribution.
     sigmalog : array_like
@@ -2097,7 +2097,7 @@ def crps_lognormal(
     Parameters
     ----------
     obs : array_like
-        The observed values.
+        The observed values. Nonpositive observations are supported.
     mulog : array_like
         Mean of the normal underlying distribution.
     sigmalog : array_like
