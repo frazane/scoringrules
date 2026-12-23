@@ -135,20 +135,25 @@ def _crps_ensemble_pwm_w_gufunc(
         out[0] = np.nan
         return
 
-    expected_diff = 0.0
-    β_0 = 0.0
-    β_1 = 0.0
+    scale = np.max(w) if w.size else 1.0
+    total = 0.0
+    pair_weight = 0.0
+    for weight in w:
+        mass = weight / scale
+        pair_weight += mass * total
+        total += mass
 
-    w_sum = np.cumsum(w)
-
+    score = 0.0
+    prefix = 0.0
     for i, forecast in enumerate(fct):
-        expected_diff += np.abs(forecast - obs) * w[i]
-        β_0 += forecast * w[i]
-        β_1 += forecast * w[i] * (w_sum[i] - w[i])
+        delta = forecast - obs
+        mass = w[i] / scale
+        weight = mass / total
+        coeff = weight - mass * prefix / pair_weight
+        score += weight * np.abs(delta) + coeff * delta
+        prefix += mass
 
-    fair_c = 1 - np.sum(w**2)
-
-    out[0] = expected_diff + β_0 - 2 * β_1 / fair_c
+    out[0] = score
 
 
 @guvectorize("(),(n),(n)->()", cache=True)

@@ -55,11 +55,12 @@ def _crps_ensemble_nrg(obs: "Array", fct: "Array", *, xp) -> "Array":
 def _crps_ensemble_pwm(obs: "Array", fct: "Array", *, xp) -> "Array":
     """CRPS estimator based on the probability weighted moment (PWM) form."""
     M: int = fct.shape[-1]
-    expected_diff = xp.sum(xp.abs(obs[..., None] - fct), axis=-1) / M
-    β_0 = xp.sum(fct, axis=-1) / M
+    # Shifting all members by the observation leaves β_0 - 2β_1 unchanged.
+    delta = xp.astype(fct, xp.float_dtype(fct), copy=False) - obs[..., None]
     i = xp.arange(0, M, dtype=xp.float_dtype(fct), device=xp.device(fct))
-    β_1 = xp.sum(fct * i, axis=-1) / (M * (M - 1.0))
-    return expected_diff + β_0 - 2.0 * β_1
+    # Combine the moment coefficients before multiplying by large residuals.
+    coeff = (M - 1 - i - i) / (M - 1)
+    return xp.sum(xp.abs(delta) + coeff * delta, axis=-1) / M
 
 
 def _crps_ensemble_akr(obs: "Array", fct: "Array", *, xp) -> "Array":

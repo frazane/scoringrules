@@ -371,6 +371,37 @@ def test_crps_ensemble_nan_weights(estimator, backend, to_backend):
     assert np.allclose(np.asarray(res_axis).ravel(), res, rtol=rtol)
 
 
+@pytest.mark.parametrize("weighted", [False, True])
+def test_crps_pwm_large_offset(weighted, to_backend_float32):
+    # All differences are exactly representable. The mean absolute error is
+    # 4/3 and the fair pairwise correction is 1 for the first forecast.
+    offset = 2**23
+    obs = to_backend_float32(np.array([1, 1]) + offset)
+    fct = to_backend_float32(np.array([[0, 2, 3], [1, 1, 1]]) + offset)
+    w = to_backend_float32(np.ones((2, 3))) if weighted else None
+    result = sr.crps_ensemble(obs, fct, estimator="pwm", ens_w=w)
+    np.testing.assert_allclose(np.asarray(result), [1 / 3, 0], atol=1e-6)
+
+
+def test_crps_pwm_small_member_weight(to_backend_float32):
+    obs = to_backend_float32(np.array([2, 2]))
+    fct = to_backend_float32(np.ones((2, 2)))
+    w = to_backend_float32(np.array([[1, 1e-8], [1e-8, 1]]))
+    result = sr.crps_ensemble(obs, fct, estimator="pwm", ens_w=w)
+    np.testing.assert_allclose(np.asarray(result), [1, 1], atol=1e-6)
+
+
+@pytest.mark.parametrize("members", [2, 3, 7])
+def test_crps_pwm_equal_weights_large_spread(members, to_backend_float32):
+    # The largest member cancels, leaving a score of 3 - 1 for any size.
+    obs = to_backend_float32(np.array([1]))
+    fct = to_backend_float32(np.array([[3] * (members - 1) + [2**24]]))
+    w = to_backend_float32(np.ones((1, members)))
+    for kwargs in ({}, {"ens_w": w}, {"nan_policy": "omit"}):
+        result = sr.crps_ensemble(obs, fct, estimator="pwm", **kwargs)
+        np.testing.assert_allclose(np.asarray(result), [2], atol=1e-6)
+
+
 def test_crps_ensemble_correctness(backend, to_backend):
     obs0 = np.random.randn(N)
     mu = obs0 + np.random.randn(N) * 0.3

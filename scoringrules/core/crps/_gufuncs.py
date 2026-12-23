@@ -130,16 +130,13 @@ def _crps_ensemble_pwm_gufunc(obs: np.ndarray, fct: np.ndarray, out: np.ndarray)
         out[0] = np.nan
         return
 
-    expected_diff = 0.0
-    β_0 = 0.0
-    β_1 = 0.0
-
+    score = 0.0
     for i, forecast in enumerate(fct):
-        expected_diff += np.abs(forecast - obs)
-        β_0 += forecast
-        β_1 += forecast * i
+        delta = forecast - obs
+        coeff = (M - 1 - 2 * i) / (M - 1)
+        score += np.abs(delta) + coeff * delta
 
-    out[0] = expected_diff / M + β_0 / M - 2 * β_1 / (M * (M - 1))
+    out[0] = score / M
 
 
 @guvectorize("(),(n)->()", cache=True)
