@@ -25,7 +25,7 @@ def _error_spread_score_gufunc(obs: np.ndarray, fct: np.ndarray, out: np.ndarray
 
     for i in range(M):
         g += ((fct[i] - m) / s) ** 3
-    g /= (M - 1) * (M - 2)
+    g *= M / ((M - 1) * (M - 2))
 
     for i in range(M):
         e += fct[i] - obs
