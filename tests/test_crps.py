@@ -1603,3 +1603,25 @@ def test_crps_quantile_float32_data_float64_alpha(paths_agree):
     alpha = np.linspace(0.1, 0.9, 7)
     res_numba, res_numpy = paths_agree(sr.crps_quantile, obs, fct, alpha, rtol=1e-7)
     assert res_numba.dtype == res_numpy.dtype == np.float64
+
+
+@pytest.mark.parametrize(
+    "fn,obs,args",
+    [
+        (sr.crps_normal, [0.3, 1.2], (0.0, 1.0)),
+        (sr.crps_beta, [0.3, 0.7], (2.0, 3.0)),
+        (sr.crps_exponential, [0.3, 1.2], (1.5,)),
+        (sr.crps_poisson, [0.0, 2.0], (1.5,)),
+        (sr.crps_loglaplace, [0.3, 1.2], (0.0, 0.5)),
+        (sr.crps_binomial, [1.0, 3.0], (5.0, 0.4)),
+        (sr.crps_hypergeometric, [1.0, 2.0], (5.0, 4.0, 3.0)),
+    ],
+    ids=lambda x: x.__name__ if callable(x) else None,
+)
+def test_closed_form_crps_keeps_float32(fn, obs, args):
+    """float32 data with Python-scalar parameters returns float32, matching float64 (#145)."""
+    res32 = fn(np.array(obs, dtype=np.float32), *args)
+    res64 = fn(np.array(obs, dtype=np.float64), *args)
+    assert res32.dtype == np.float32
+    assert res64.dtype == np.float64
+    np.testing.assert_allclose(res32, res64, rtol=1e-5)

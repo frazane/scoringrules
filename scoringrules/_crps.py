@@ -2381,14 +2381,13 @@ def crps_2pnormal(
     xp = get_namespace(obs, scale1, scale2, location)
     params = (scale1, scale2, location)
     obs, scale1, scale2, location = map(xp.asarray, (obs, *params))
-    # gtcnormal converts Python bounds and masses to float64 on NumPy.
-    # Keep the default precision for lower-precision inputs to avoid rounding the tails.
-    zero, one, inf = 0.0, 1.0, float("inf")
-    if all(x.dtype == xp.float32 for x in (obs, scale1, scale2, location)):
-        zero, one, inf = (
-            xp.asarray(v, dtype=xp.float32, device=xp.device(obs))
-            for v in (zero, one, inf)
-        )
+    # Bounds in float32 for float32 inputs, else in the default float dtype:
+    # float16 bounds would round the tail masses.
+    all32 = all(x.dtype == xp.float32 for x in (obs, scale1, scale2, location))
+    zero, one, inf = (
+        xp.asarray(v, dtype=xp.float32 if all32 else None, device=xp.device(obs))
+        for v in (0.0, 1.0, float("inf"))
+    )
     d = obs - location
     umass = scale2 / (scale1 + scale2)
     z = xp.minimum(xp.zeros_like(d), d) / scale1
