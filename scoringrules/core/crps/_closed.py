@@ -18,6 +18,7 @@ from scoringrules.core.stats import (
     _t_cdf,
     _t_pdf,
 )
+from scoringrules.core.utils import asarray_matching
 
 if tp.TYPE_CHECKING:
     from scoringrules.core.typing import Array, ArrayLike
@@ -33,7 +34,7 @@ def beta(
     xp,
 ) -> "Array":
     """Compute the CRPS for the beta distribution."""
-    obs, a, b, lower, upper = map(xp.asarray, (obs, a, b, lower, upper))
+    obs, a, b, lower, upper = asarray_matching(obs, a, b, lower, upper, xp=xp)
 
     if _is_scalar_value(lower, 0.0) and _is_scalar_value(upper, 1.0):
         special_limits = False
@@ -72,7 +73,7 @@ def binomial(
     This is a bit of a hacky implementation, due to how the arrays
     must be broadcasted, but it should work for now.
     """
-    obs, n, prob = map(xp.asarray, (obs, n, prob))
+    obs, n, prob = asarray_matching(obs, n, prob, xp=xp)
     ones_like_n = 0.0 * n + 1
 
     def _inner(params):
@@ -117,12 +118,13 @@ def binomial(
         # option 2: apply_along_axis (does not work with JAX)
         # s = xp.apply_along_axis(_inner, xp.stack((obs, n, prob), axis=-1), -1)
 
-    return s
+    # comb and betainc compute in float64 on numpy; return the inputs' dtype
+    return xp.astype(s, xp.result_type(xp.float_dtype(obs), xp.float_dtype(prob)))
 
 
 def exponential(obs: "ArrayLike", rate: "ArrayLike", *, xp) -> "Array":
     """Compute the CRPS for the exponential distribution."""
-    rate, obs = map(xp.asarray, (rate, obs))
+    rate, obs = asarray_matching(rate, obs, xp=xp)
     s = xp.abs(obs) - (2 * _exp_cdf(obs, rate, xp=xp) / rate) + 1 / (2 * rate)
     return s
 
@@ -136,7 +138,7 @@ def exponentialM(
     xp,
 ) -> "Array":
     """Compute the CRPS for the standard exponential distribution with a point mass at the boundary."""
-    obs, location, scale, mass = map(xp.asarray, (obs, location, scale, mass))
+    obs, location, scale, mass = asarray_matching(obs, location, scale, mass, xp=xp)
 
     if not _is_scalar_value(location, 0.0):
         obs = obs - location
@@ -161,7 +163,9 @@ def twopexponential(
     xp,
 ) -> "Array":
     """Compute the CRPS for the two-piece exponential distribution."""
-    scale1, scale2, location, obs = map(xp.asarray, (scale1, scale2, location, obs))
+    scale1, scale2, location, obs = asarray_matching(
+        scale1, scale2, location, obs, xp=xp
+    )
     obs = obs - location
     z = xp.abs(obs)
     c1 = 2 * (scale1**2) / (scale1 + scale2)
@@ -181,7 +185,7 @@ def gamma(
     xp,
 ) -> "Array":
     """Compute the CRPS for the gamma distribution."""
-    obs, shape, rate = map(xp.asarray, (obs, shape, rate))
+    obs, shape, rate = asarray_matching(obs, shape, rate, xp=xp)
     F_ab = _gamma_cdf(obs, shape, rate, xp=xp)
     F_ab1 = _gamma_cdf(obs, shape + 1, rate, xp=xp)
     s = (
@@ -202,7 +206,7 @@ def csg0(
     xp,
 ) -> "Array":
     """Compute the CRPS for the censored, shifted gamma distribution."""
-    obs, shape, rate, shift = map(xp.asarray, (obs, shape, rate, shift))
+    obs, shape, rate, shift = asarray_matching(obs, shape, rate, shift, xp=xp)
     obs_shifted = obs + shift
     F_ab_shifted = _gamma_cdf(obs_shifted, shape, rate, xp=xp)
     F_2ab_2d = _gamma_cdf(2 * shift, 2 * shape, rate, xp=xp)
@@ -232,7 +236,7 @@ def gev(
     xp,
 ) -> "Array":
     """Compute the CRPS for the GEV distribution."""
-    obs, shape, location, scale = map(xp.asarray, (obs, shape, location, scale))
+    obs, shape, location, scale = asarray_matching(obs, shape, location, scale, xp=xp)
 
     obs = (obs - location) / scale
     # if not _is_scalar_value(location, 0.0):
@@ -285,8 +289,8 @@ def gpd(
     xp,
 ) -> "Array":
     """Compute the CRPS for the GPD distribution."""
-    shape, location, scale, mass, obs = map(
-        xp.asarray, (shape, location, scale, mass, obs)
+    shape, location, scale, mass, obs = asarray_matching(
+        shape, location, scale, mass, obs, xp=xp
     )
     shape = xp.where(shape < 1.0, shape, xp.nan)
     mass = xp.where((mass >= 0.0) & (mass <= 1.0), mass, xp.nan)
@@ -312,8 +316,8 @@ def gtclogistic(
     xp,
 ) -> "Array":
     """Compute the CRPS for the generalised truncated and censored logistic distribution."""
-    obs, mu, sigma, lower, upper, lmass, umass = map(
-        xp.asarray, (obs, location, scale, lower, upper, lmass, umass)
+    obs, mu, sigma, lower, upper, lmass, umass = asarray_matching(
+        obs, location, scale, lower, upper, lmass, umass, xp=xp
     )
     ω = (obs - mu) / sigma
     u = (upper - mu) / sigma
@@ -362,8 +366,8 @@ def gtcnormal(
     xp,
 ) -> "Array":
     """Compute the CRPS for the generalised truncated and censored normal distribution."""
-    mu, sigma, lower, upper, lmass, umass, obs = map(
-        xp.asarray, (location, scale, lower, upper, lmass, umass, obs)
+    mu, sigma, lower, upper, lmass, umass, obs = asarray_matching(
+        location, scale, lower, upper, lmass, umass, obs, xp=xp
     )
     ω = (obs - mu) / sigma
     u = (upper - mu) / sigma
@@ -415,8 +419,8 @@ def gtct(
     xp,
 ) -> "Array":
     """Compute the CRPS for the generalised truncated and censored t distribution."""
-    df, mu, sigma, lower, upper, lmass, umass, obs = map(
-        xp.asarray, (df, location, scale, lower, upper, lmass, umass, obs)
+    df, mu, sigma, lower, upper, lmass, umass, obs = asarray_matching(
+        df, location, scale, lower, upper, lmass, umass, obs, xp=xp
     )
     ω = (obs - mu) / sigma
     u = (upper - mu) / sigma
@@ -494,7 +498,7 @@ def hypergeometric(
     n: number of success states in the population.
     N: sample size (number of draws).
     """
-    obs, m, n, k = map(xp.asarray, (obs, m, n, k))
+    obs, m, n, k = asarray_matching(obs, m, n, k, xp=xp)
 
     # scipy uses different notation
     M = m + n
@@ -544,7 +548,8 @@ def hypergeometric(
         # stack (not asarray): asarray on a list of torch tensors goes through
         # ``.item()``, i.e. a host round-trip that lands the result on the CPU.
         s = xp.reshape(xp.stack(s), obs.shape)
-    return s
+    # comb and betainc compute in float64 on numpy; return the inputs' dtype
+    return xp.astype(s, xp.result_type(*(xp.float_dtype(a) for a in (obs, m, n, k))))
 
 
 def laplace(
@@ -555,7 +560,7 @@ def laplace(
     xp,
 ) -> "Array":
     """Compute the CRPS for the laplace distribution."""
-    obs, mu, sigma = map(xp.asarray, (obs, location, scale))
+    obs, mu, sigma = asarray_matching(obs, location, scale, xp=xp)
     obs = (obs - mu) / sigma
     return sigma * (xp.abs(obs) + xp.exp(-xp.abs(obs)) - 3 / 4)
 
@@ -568,7 +573,7 @@ def logistic(
     xp,
 ) -> "Array":
     """Compute the CRPS for the logistic distribution."""
-    mu, sigma, obs = map(xp.asarray, (mu, sigma, obs))
+    mu, sigma, obs = asarray_matching(mu, sigma, obs, xp=xp)
     ω = (obs - mu) / sigma
     # Evaluate ω - 2 log F(ω) symmetrically so the lower tail never needs log(0).
     return sigma * (2 * xp.logaddexp(ω / 2, -ω / 2) - 1)
@@ -582,7 +587,7 @@ def loglaplace(
     xp,
 ) -> "Array":
     """Compute the CRPS for the log-laplace distribution."""
-    obs, mulog, sigmalog = map(xp.asarray, (obs, locationlog, scalelog))
+    obs, mulog, sigmalog = asarray_matching(obs, locationlog, scalelog, xp=xp)
     obs, mulog, sigmalog = xp.broadcast_arrays(obs, mulog, sigmalog)
 
     logx_norm = (xp.log(obs) - mulog) / sigmalog
@@ -590,17 +595,17 @@ def loglaplace(
     cond_0 = obs <= 0.0
     cond_1 = obs < xp.exp(mulog)
 
-    F_case_0 = xp.asarray(cond_0, dtype=int)
-    F_case_1 = xp.asarray(~cond_0 & cond_1, dtype=int)
-    F_case_2 = xp.asarray(~cond_1, dtype=int)
+    F_case_0 = xp.asarray(cond_0, dtype=obs.dtype)
+    F_case_1 = xp.asarray(~cond_0 & cond_1, dtype=obs.dtype)
+    F_case_2 = xp.asarray(~cond_1, dtype=obs.dtype)
     F = (
         F_case_0 * 0.0
         + F_case_1 * (0.5 * xp.exp(logx_norm))
         + F_case_2 * (1 - 0.5 * xp.exp(-logx_norm))
     )
 
-    A_case_0 = xp.asarray(cond_1, dtype=int)
-    A_case_1 = xp.asarray(~cond_1, dtype=int)
+    A_case_0 = xp.asarray(cond_1, dtype=obs.dtype)
+    A_case_1 = xp.asarray(~cond_1, dtype=obs.dtype)
     A = A_case_0 * 1 / (1 + sigmalog) * (
         1 - (2 * F) ** (1 + sigmalog)
     ) + A_case_1 * -1 / (1 - sigmalog) * (1 - (2 * (1 - F)) ** (1 - sigmalog))
@@ -617,7 +622,7 @@ def loglogistic(
     xp,
 ) -> "Array":
     """Compute the CRPS for the log-logistic distribution."""
-    mulog, sigmalog, obs = map(xp.asarray, (mulog, sigmalog, obs))
+    mulog, sigmalog, obs = asarray_matching(mulog, sigmalog, obs, xp=xp)
     F_ms = 1 / (1 + xp.exp(-(xp.log(obs) - mulog) / sigmalog))
     b = xp.beta(1 + sigmalog, 1 - sigmalog)
     I_B = xp.betainc(1 + sigmalog, 1 - sigmalog, F_ms)
@@ -633,7 +638,7 @@ def lognormal(
     xp,
 ) -> "Array":
     """Compute the CRPS for the lognormal distribution."""
-    mulog, sigmalog, obs = map(xp.asarray, (mulog, sigmalog, obs))
+    mulog, sigmalog, obs = asarray_matching(mulog, sigmalog, obs, xp=xp)
     ω = (xp.log(obs) - mulog) / sigmalog
     ex = 2 * xp.exp(mulog + sigmalog**2 / 2)
     return obs * (2.0 * _norm_cdf(ω, xp=xp) - 1) - ex * (
@@ -650,7 +655,7 @@ def mixnorm(
     xp,
 ) -> "Array":
     """Compute the CRPS for a mixture of normal distributions."""
-    m, s, w, obs = map(xp.asarray, (m, s, w, obs))
+    m, s, w, obs = asarray_matching(m, s, w, obs, xp=xp)
 
     m_y = obs[..., None] - m
     m_X = m[..., None] - m[..., None, :]
@@ -676,7 +681,7 @@ def negbinom(
     xp,
 ) -> "Array":
     """Compute the CRPS for the negative binomial distribution."""
-    n, prob, obs = map(xp.asarray, (n, prob, obs))
+    n, prob, obs = asarray_matching(n, prob, obs, xp=xp)
     F_np = _negbinom_cdf(obs, n, prob, xp=xp)
     F_n1p = _negbinom_cdf(obs - 1, n + 1, prob, xp=xp)
     F2 = xp.hypergeometric(n + 1, 1 / 2, 2, -4 * (1 - prob) / (prob**2))
@@ -694,7 +699,7 @@ def normal(
     xp,
 ) -> "Array":
     """Compute the CRPS for the logistic distribution."""
-    mu, sigma, obs = map(xp.asarray, (mu, sigma, obs))
+    mu, sigma, obs = asarray_matching(mu, sigma, obs, xp=xp)
     ω = (obs - mu) / sigma
     return sigma * (
         ω * (2.0 * _norm_cdf(ω, xp=xp) - 1.0)
@@ -710,7 +715,7 @@ def poisson(
     xp,
 ) -> "Array":
     """Compute the CRPS for the poisson distribution."""
-    mean, obs = map(xp.asarray, (mean, obs))
+    mean, obs = asarray_matching(mean, obs, xp=xp)
     F_m = _pois_cdf(obs, mean, xp=xp)
     f_m = _pois_pdf(xp.floor(obs), mean, xp=xp)
     I0 = xp.mbessel0(2 * mean)
@@ -732,7 +737,7 @@ def t(
     xp,
 ) -> "Array":
     """Compute the CRPS for the t distribution."""
-    df, mu, sigma, obs = map(xp.asarray, (df, location, scale, obs))
+    df, mu, sigma, obs = asarray_matching(df, location, scale, obs, xp=xp)
     z = (obs - mu) / sigma
     F_z = _t_cdf(z, df, xp=xp)
     f_z = _t_pdf(z, df, xp=xp)
@@ -757,7 +762,7 @@ def uniform(
     xp,
 ) -> "Array":
     """Compute the CRPS for the uniform distribution."""
-    min, max, lmass, umass, obs = map(xp.asarray, (min, max, lmass, umass, obs))
+    min, max, lmass, umass, obs = asarray_matching(min, max, lmass, umass, obs, xp=xp)
     ω = (obs - min) / (max - min)
     F_ω = xp.minimum(xp.maximum(ω, xp.zeros_like(ω)), xp.ones_like(ω))
     s = (
