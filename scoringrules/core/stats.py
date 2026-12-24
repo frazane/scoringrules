@@ -241,16 +241,10 @@ def _hypergeo_cdf(k, M, n, N, *, xp):
 def _negbinom_pdf(x: "ArrayLike", n: "ArrayLike", prob: "ArrayLike", *, xp) -> "Array":
     """Probability mass function for the negative binomial distribution."""
     x_plus = xp.abs(x)
-    # comb(n + x - 1, x) as 1 / ((n + x) * B(n, x + 1)), which is what
-    # scipy.special.comb computes for real arguments (``xp.comb`` rounds to an
-    # integer, wrong for a real-valued size ``n``). Like scipy's comb it is 0
-    # when k > N or N < 0, i.e. for n < 1, as the former ``B.comb`` version did.
-    big_n = n + x_plus - 1
-    coef = xp.where(
-        (x_plus <= big_n) & (big_n >= 0),
-        1 / ((n + x_plus) * xp.beta(n, x_plus + 1)),
-        0.0,
-    )
+    # Gamma(n + x) / (Gamma(n) x!) as 1 / ((n + x) * B(n, x + 1)) for a real size
+    # n > 0 (``xp.comb`` rounds to an integer, and scipy.special.comb(n + x - 1, x)
+    # is 0 for n < 1). NaN for n <= 0, like scipy.stats.nbinom.
+    coef = xp.where(n > 0, 1 / ((n + x_plus) * xp.beta(n, x_plus + 1)), xp.nan)
     d = xp.where(
         xp.floor(x_plus) < x_plus,
         0.0,
