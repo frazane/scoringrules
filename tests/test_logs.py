@@ -469,6 +469,15 @@ def test_poisson(backend, fa):
     assert_inferred(res, backend)
     assert_close(res, float("inf"), backend)
 
+    # counts large enough for mean**obs and obs! to overflow
+    res = sr.logs_poisson(fa([200.0, 1000.0]), fa([180.0, 990.0]))
+    assert_inferred(res, backend)
+    assert_close(res, [4.640617, 4.423235], backend)
+
+    res = sr.logs_poisson(fa([0.0, 2.0]), fa(0.0))
+    assert_inferred(res, backend)
+    assert_close(res, [0.0, float("inf")], backend)
+
 
 def test_t(backend, fa):
     res = sr.logs_t(fa(11.1), fa(5.2), fa(13.8), fa(2.3))

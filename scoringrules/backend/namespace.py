@@ -178,6 +178,11 @@ class ArrayAPINamespace:
 
         return extensions.gamma(self._xp, x)
 
+    def gammaln(self, x):
+        from . import extensions
+
+        return extensions.gammaln(self._xp, x)
+
     def gammainc(self, x, y):
         from . import extensions
 

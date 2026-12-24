@@ -66,6 +66,15 @@ def gamma(xp, x):
     return sp.gamma(x)
 
 
+def gammaln(xp, x):
+    k = _kind(xp)
+    if k == "jax":
+        return _jsp().gammaln(x)
+    if k == "torch":
+        return _ts().lgamma(x)
+    return sp.gammaln(x)
+
+
 def gammainc(xp, x, y):
     k = _kind(xp)
     if k == "jax":
