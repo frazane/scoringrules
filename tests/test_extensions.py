@@ -124,6 +124,7 @@ def test_gamma_grad_jax():
 _TORCH_NATIVE_SPECIAL = {
     "erf": 1,
     "gamma": 1,
+    "gammaln": 1,
     "gammainc": 2,
     "gammalinc": 2,
     "gammauinc": 2,

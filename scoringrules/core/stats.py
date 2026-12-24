@@ -75,11 +75,13 @@ def _gamma_cdf(
 def _pois_pdf(x: "ArrayLike", mean: "ArrayLike", *, xp) -> "Array":
     """Probability mass function for the Poisson distribution."""
     x_plus = xp.abs(x)
-    d = xp.where(
-        xp.floor(x_plus) < x_plus,
-        0.0,
-        mean ** (x_plus) * xp.exp(-mean) / xp.factorial(x_plus),
+    # In log space: mean**x and x! overflow for large counts.
+    log_d = (
+        xp.where(x_plus == 0.0, 0.0, x_plus * xp.log(mean))
+        - mean
+        - xp.gammaln(x_plus + 1)
     )
+    d = xp.where(xp.floor(x_plus) < x_plus, 0.0, xp.exp(log_d))
     return xp.where(mean < 0.0, xp.nan, xp.where(x < 0.0, 0.0, d))
 
 
