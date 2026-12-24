@@ -421,6 +421,24 @@ def test_negbinom(backend, fa):
     assert_inferred(res, backend)
     assert_close(res, 1.9418321, backend)
 
+    # a size below one: -scipy.stats.nbinom.logpmf(obs, n, prob)
+    res = sr.logs_negbinom(fa([0.0, 4.0]), fa(0.5), fa(0.3))
+    assert_inferred(res, backend)
+    assert_close(res, [0.6019864, 3.3253684], backend)
+
+    res = sr.logs_negbinom(fa(2.0), fa(0.5), mu=fa(3.2))
+    assert_inferred(res, backend)
+    assert_close(res, 2.2719333, backend)
+
+    # the implied pmf sums to one over the support
+    res = sr.logs_negbinom(fa(np.arange(200.0)), fa(0.5), fa(0.3))
+    assert_close(np.exp(-np.asarray(res)).sum(), 1.0, backend)
+
+    # a size of zero or below is invalid: nan, as in scipy
+    res = sr.logs_negbinom(fa([0.0, 2.0]), fa([-0.5, 0.0]), fa(0.3))
+    assert_inferred(res, backend)
+    assert np.all(np.isnan(np.asarray(res)))
+
 
 def test_normal(backend, fa):
     res = sr.logs_normal(fa(0.0), fa(0.1), fa(0.1))
