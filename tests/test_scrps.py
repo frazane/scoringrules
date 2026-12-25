@@ -1,0 +1,132 @@
+import numpy as np
+import pytest
+import scoringrules as sr
+
+from .conftest import assert_inferred
+
+
+def reference(y, x):
+    x = np.asarray(x, dtype=np.longdouble)
+    y = np.longdouble(y)
+    spread = np.mean(np.abs(x[:, None] - x[None, :]))
+    return float(np.mean(np.abs(x - y)) / spread + np.log(spread) / 2)
+
+
+def test_scrps_reference(backend, to_backend):
+    rng = np.random.default_rng(2009)
+    for n in [2, 3, 7, 16, 97]:
+        x = rng.integers(-512, 513, size=(50, n)) / 128
+        y = rng.integers(-512, 513, size=50) / 128
+        # Keep all affine inputs exactly representable on float32 JAX.
+        x[:, 0] = x[:, 1] - 1 / 128
+        expected = np.array([reference(a, b) for a, b in zip(y, x)])
+        actual = sr.scrps_ensemble(to_backend(y), to_backend(x))
+        assert_inferred(actual, backend)
+        np.testing.assert_allclose(actual, expected, atol=3e-6, rtol=3e-6)
+        np.testing.assert_allclose(
+            sr.scrps_ensemble(to_backend(y), to_backend(x.T), 0),
+            expected,
+            atol=3e-6,
+            rtol=3e-6,
+        )
+        np.testing.assert_allclose(
+            sr.scrps_ensemble(to_backend(-4 * y + 9), to_backend(-4 * x + 9)),
+            expected + np.log(4) / 2,
+            atol=3e-6,
+            rtol=3e-6,
+        )
+        np.testing.assert_allclose(
+            sr.scrps_ensemble(to_backend(y), to_backend(x[:, ::-1].copy())),
+            expected,
+            atol=3e-6,
+            rtol=3e-6,
+        )
+
+
+def test_scrps_invalid(backend, to_backend):
+    for xs, ys in [
+        ([1.0, 1.0], 1.0),
+        ([1.0, np.nan], 1.0),
+        ([1.0, np.inf], 1.0),
+        ([1.0, 2.0], np.nan),
+    ]:
+        assert np.isnan(np.asarray(sr.scrps_ensemble(to_backend(ys), to_backend(xs))))
+    for xs in [[], [1.0]]:
+        with pytest.raises(ValueError):
+            sr.scrps_ensemble(to_backend(1.0), to_backend(xs))
+
+
+def test_scrps_large(backend, to_backend):
+    x = np.array([-1e37, 0.0, 1e37])
+    y = 5e36
+    np.testing.assert_allclose(
+        sr.scrps_ensemble(to_backend(y), to_backend(x)), reference(y, x), rtol=2e-6
+    )
+
+
+def test_scrps_float32_extremes(backend, to_backend_float32):
+    for x, y in [
+        ([-3e38, 0, 3e38], 2e38),
+        ([3e38, 3e38, 2.9999998e38], 2.9999998e38),
+        ([-2e-38, 0, 3e-38], 2e-38),
+        ([1, 1, 2, 3, 3], 2),
+    ]:
+        x = np.asarray(x, dtype=np.float32)
+        y = np.float32(y)
+        np.testing.assert_allclose(
+            sr.scrps_ensemble(to_backend_float32(y), to_backend_float32(x)),
+            reference(y, x),
+            rtol=3e-6,
+            atol=3e-6,
+        )
+
+
+def test_scrps_orientation(backend, to_backend):
+    # The distribution supported at -1 and +1 is exactly represented by
+    # the matching forecast; a different scale is worse in expectation.
+    y = to_backend(np.array([-1.0, 1.0]))
+    correct = to_backend(np.array([[-1.0, 1.0], [-1.0, 1.0]]))
+    for c in [0.5, 2.0, 100.0]:
+        assert np.mean(np.asarray(sr.scrps_ensemble(y, correct))) < np.mean(
+            np.asarray(sr.scrps_ensemble(y, correct * c))
+        )
+
+
+def test_scrps_shape(backend, to_backend):
+    x = to_backend(np.arange(24.0).reshape(2, 3, 4))
+    y = to_backend(np.ones((2, 4)))
+    np.testing.assert_allclose(
+        sr.scrps_ensemble(y, x, m_axis=-2),
+        sr.scrps_ensemble(y, x, m_axis=1),
+    )
+    with pytest.raises(ValueError, match="axis"):
+        sr.scrps_ensemble(y, x, m_axis=3)
+    with pytest.raises(ValueError):
+        sr.scrps_ensemble(y, x, m_axis=-1)
+    with pytest.raises(ValueError):
+        sr.scrps_ensemble(to_backend(1.0), to_backend(2.0))
+
+
+def test_scrps_differentiation(backend, to_backend):
+    x = to_backend([0.0, 1.0, 3.0])
+    y = to_backend(0.2)
+    if backend == "jax":
+        import jax
+
+        g = jax.grad(lambda t: sr.scrps_ensemble(y, t))(x)
+        np.testing.assert_allclose(
+            jax.jit(sr.scrps_ensemble)(y, x), reference(0.2, [0, 1, 3]), rtol=2e-6
+        )
+    elif backend == "torch":
+        x.requires_grad_()
+        sr.scrps_ensemble(y, x).backward()
+        g = x.grad
+    else:
+        pytest.skip("autodiff available only for JAX and Torch")
+    eps = 1e-3
+    x_ref = np.asarray([0.0, 1.0, 3.0])
+    fd = [
+        (reference(0.2, x_ref + eps * v) - reference(0.2, x_ref - eps * v)) / (2 * eps)
+        for v in np.eye(3)
+    ]
+    np.testing.assert_allclose(g, fd, rtol=3e-5, atol=3e-5)
