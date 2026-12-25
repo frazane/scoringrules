@@ -132,6 +132,87 @@ def test_scrps_differentiation(backend, to_backend):
     np.testing.assert_allclose(g, fd, rtol=3e-5, atol=3e-5)
 
 
+@pytest.mark.parametrize(
+    "dtype, obs, expected",
+    [
+        (np.float32, 1e-29, 1.4272476972318667e16),
+        (np.float64, 1e-300, 4.048045066146212e23),
+    ],
+)
+def test_scrps_subnormal_spread_with_distant_observation(dtype, obs, expected):
+    x = np.array([0, np.nextafter(dtype(0), dtype(1))], dtype=dtype)
+    y = dtype(obs)
+    np.testing.assert_allclose(sr.scrps_ensemble(y, x), expected, rtol=3e-6)
+
+
+def test_scrps_small_normal_adjacency(backend, to_backend_float32):
+    y = np.float32(1e-36)
+    x = np.array([y, np.nextafter(y, np.float32(np.inf))], dtype=np.float32)
+    np.testing.assert_allclose(
+        sr.scrps_ensemble(to_backend_float32(y), to_backend_float32(x)),
+        -48.90659700031606,
+        rtol=3e-6,
+    )
+
+
+def test_scrps_small_normal_float64_torch():
+    torch = pytest.importorskip("torch")
+    y = np.float64(1e-300)
+    x = np.array([y, np.nextafter(y, np.inf)], dtype=np.float64)
+    expected = reference(y, x)
+    result = sr.scrps_ensemble(torch.tensor(y), torch.tensor(x))
+    np.testing.assert_allclose(np.asarray(result), expected, rtol=3e-6)
+
+
+def cutoff_crossing(dtype):
+    m = 3
+    fi = np.finfo(dtype)
+    cutoff = dtype(fi.tiny * max(4, m) / fi.eps)
+    x = np.full(m, np.nextafter(cutoff, dtype(0)), dtype=dtype)
+    x[0] = -x[0]
+    return cutoff, x
+
+
+def test_scrps_mixed_scale_cutoff_float32(backend, to_backend_float32):
+    y, x = cutoff_crossing(np.float32)
+    np.testing.assert_allclose(
+        sr.scrps_ensemble(to_backend_float32(y), to_backend_float32(x)),
+        -34.31282409885252,
+        rtol=3e-6,
+    )
+
+
+def test_scrps_mixed_scale_cutoff_float64_jax():
+    jax = pytest.importorskip("jax")
+    import jax.numpy as jnp
+
+    y, x = cutoff_crossing(np.float64)
+    previous = jax.config.jax_enable_x64
+    jax.config.update("jax_enable_x64", True)
+    try:
+        np.testing.assert_allclose(
+            sr.scrps_ensemble(jnp.asarray(y), jnp.asarray(x)),
+            -334.79212690884174,
+            rtol=3e-6,
+        )
+    finally:
+        jax.config.update("jax_enable_x64", previous)
+
+
+@pytest.mark.parametrize(
+    "dtype, obs, expected",
+    [
+        (np.float32, 1e-29, 1.4272476972318667e16),
+        (np.float64, 1e-300, 4.048045066146212e23),
+    ],
+)
+def test_scrps_subnormal_spread_torch(dtype, obs, expected):
+    torch = pytest.importorskip("torch")
+    x = np.array([0, np.nextafter(dtype(0), dtype(1))], dtype=dtype)
+    result = sr.scrps_ensemble(torch.tensor(dtype(obs)), torch.tensor(x))
+    np.testing.assert_allclose(np.asarray(result), expected, rtol=3e-6)
+
+
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 def test_scrps_subnormal_spread_with_larger_observation(
     backend, to_backend, to_backend_float32, dtype

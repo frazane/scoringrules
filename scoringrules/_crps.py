@@ -169,7 +169,8 @@ def scrps_ensemble(
     these cases return NaN, as do nonfinite observations/members.
     At least two ensemble members are required. Joint positive rescaling
     by c shifts the score by 0.5 log(c), rather than leaving its value
-    unchanged.
+    unchanged. Numerical results for subnormal inputs are backend-dependent
+    because some array frameworks flush such values to zero.
 
     Parameters
     ----------
@@ -211,32 +212,49 @@ def scrps_ensemble(
     ordered = xp.sort(fct, axis=-1, stable=False)
     i = xp.arange(1, m, dtype=dtype, device=xp.device(fct)) / m
     coeff = 2 * i * (1 - i)
-    # Power-of-two scaling protects representable gaps and avoids overflow
-    # or subnormal intermediates near the floating-point extremes.
-    forecast_max = xp.max(xp.abs(fct), axis=-1)
-    magnitude = xp.maximum(forecast_max, xp.abs(obs))
-    info = xp.finfo(dtype)
-    # At this magnitude one ULP is the smallest normal number. Below
-    # it, even a nonzero gap can round to zero after weighting. A larger
-    # observation must not disable scaling unless it would overflow.
-    small = xp.asarray(info.tiny / info.eps, dtype=dtype, device=xp.device(fct))
-    scale = xp.where(
-        magnitude > info.max / 4,
-        4.0,
-        xp.where((forecast_max < small) & (magnitude <= info.max * small), small, 1.0),
-    )
-    # Rescaling the values first is reserved for extremes; ordinary offsets
-    # are left alone so that subtracting two close values preserves gaps.
-    normalized = ordered / scale[..., None]
+    # Scale forecast spread separately from the forecast-observation error.
+    # A distant observation must not hide very small ensemble differences.
+    tiny = xp.finfo(dtype).tiny
+    cutoff = tiny * max(4, m) / xp.finfo(dtype).eps
+    device = xp.device(fct)
+    # Some namespaces default scalar-only where() branches to float32.
+    # Preserve the forecast dtype, especially for float64's much smaller tiny.
+    tiny_value = xp.asarray(tiny, dtype=dtype, device=device)
+    one = xp.asarray(1.0, dtype=dtype, device=device)
+    four = xp.asarray(4.0, dtype=dtype, device=device)
+
+    def scale_for(magnitude):
+        return xp.where(
+            magnitude > xp.finfo(dtype).max / 4,
+            four,
+            xp.where((magnitude > 0) & (magnitude < cutoff), tiny_value, one),
+        )
+
+    forecast_magnitude = xp.max(xp.abs(fct), axis=-1)
+    spread_scale = scale_for(forecast_magnitude)
+    error_scale = scale_for(xp.maximum(forecast_magnitude, xp.abs(obs)))
+    normalized = ordered / spread_scale[..., None]
     delta = normalized[..., 1:] - normalized[..., :-1]
     spread = xp.sum(coeff * delta, axis=-1)
     error = xp.sum(
-        xp.abs(obs[..., None] / scale[..., None] - fct / scale[..., None]) / m,
+        xp.abs(obs[..., None] / error_scale[..., None] - fct / error_scale[..., None])
+        / m,
         axis=-1,
     )
     valid = valid & (spread > 0) & xp.isfinite(spread)
-    safe = xp.where(valid, spread, 1.0)
-    score = error / safe + 0.5 * (xp.log(safe) + xp.log(scale))
+    safe = xp.where(valid, spread, one)
+    same_scale = error_scale == spread_scale
+    numerator_scale = xp.where(same_scale, one, error_scale)
+    denominator_scale = xp.where(same_scale, one, spread_scale)
+    # Apply the tiny denominator before dividing by the normalized spread
+    # when doing so cannot overflow. This avoids a subnormal intermediate.
+    predivide = (denominator_scale == tiny_value) & (
+        error <= xp.finfo(dtype).max * tiny
+    )
+    error = error / xp.where(predivide, denominator_scale, one)
+    denominator_scale = xp.where(predivide, one, denominator_scale)
+    ratio = (error / safe * numerator_scale) / denominator_scale
+    score = ratio + 0.5 * (xp.log(safe) + xp.log(spread_scale))
     return xp.where(valid, score, float("nan"))
 
 
