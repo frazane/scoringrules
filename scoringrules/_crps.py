@@ -213,12 +213,17 @@ def scrps_ensemble(
     coeff = 2 * i * (1 - i)
     # Power-of-two scaling protects representable gaps and avoids overflow
     # or subnormal intermediates near the floating-point extremes.
-    magnitude = xp.maximum(xp.max(xp.abs(fct), axis=-1), xp.abs(obs))
-    tiny = xp.finfo(dtype).tiny
+    forecast_max = xp.max(xp.abs(fct), axis=-1)
+    magnitude = xp.maximum(forecast_max, xp.abs(obs))
+    info = xp.finfo(dtype)
+    # At this magnitude one ULP is the smallest normal number. Below
+    # it, even a nonzero gap can round to zero after weighting. A larger
+    # observation must not disable scaling unless it would overflow.
+    small = xp.asarray(info.tiny / info.eps, dtype=dtype, device=xp.device(fct))
     scale = xp.where(
-        magnitude > xp.finfo(dtype).max / 4,
+        magnitude > info.max / 4,
         4.0,
-        xp.where((magnitude > 0) & (magnitude < tiny * 4), tiny, 1.0),
+        xp.where((forecast_max < small) & (magnitude <= info.max * small), small, 1.0),
     )
     # Rescaling the values first is reserved for extremes; ordinary offsets
     # are left alone so that subtracting two close values preserves gaps.
