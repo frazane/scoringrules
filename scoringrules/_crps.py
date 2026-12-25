@@ -215,7 +215,8 @@ def scrps_ensemble(
     # Scale forecast spread separately from the forecast-observation error.
     # A distant observation must not hide very small ensemble differences.
     tiny = xp.finfo(dtype).tiny
-    cutoff = tiny * max(4, m) / xp.finfo(dtype).eps
+    # Include a margin for weighting a gap of one ULP at the scale boundary.
+    cutoff = tiny * max(8, 2 * m) / xp.finfo(dtype).eps
     device = xp.device(fct)
     # Some namespaces default scalar-only where() branches to float32.
     # Preserve the forecast dtype, especially for float64's much smaller tiny.
@@ -227,7 +228,7 @@ def scrps_ensemble(
         return xp.where(
             magnitude > xp.finfo(dtype).max / 4,
             four,
-            xp.where((magnitude > 0) & (magnitude < cutoff), tiny_value, one),
+            xp.where((magnitude > 0) & (magnitude <= cutoff), tiny_value, one),
         )
 
     forecast_magnitude = xp.max(xp.abs(fct), axis=-1)

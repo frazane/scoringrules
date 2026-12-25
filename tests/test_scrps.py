@@ -232,3 +232,39 @@ def test_scrps_subnormal_spread_with_larger_observation(
         pytest.skip("Backend cannot distinguish the smallest subnormal from zero")
     actual = sr.scrps_ensemble(convert(np.asarray(obs)), x)
     np.testing.assert_allclose(np.asarray(actual), expected, rtol=5 * info.eps)
+
+
+@pytest.mark.parametrize("m", [3, 16, 64, 256])
+def test_scrps_normal_values_at_scaling_cutoff(backend, to_backend_float32, m):
+    dtype = np.float32
+    info = np.finfo(dtype)
+    y = dtype(info.tiny * max(4, m) / info.eps)
+    x = np.full(m, y, dtype=dtype)
+    x[0] = np.nextafter(y, dtype(0))
+    np.testing.assert_allclose(
+        sr.scrps_ensemble(to_backend_float32(y), to_backend_float32(x)),
+        reference(y, x),
+        rtol=3e-6,
+    )
+
+
+@pytest.mark.parametrize("m", [3, 16, 64, 256])
+def test_scrps_normal_float64_at_scaling_cutoff_jax(m):
+    jax = pytest.importorskip("jax")
+    import jax.numpy as jnp
+
+    dtype = np.float64
+    info = np.finfo(dtype)
+    y = dtype(info.tiny * max(4, m) / info.eps)
+    x = np.full(m, y, dtype=dtype)
+    x[0] = np.nextafter(y, dtype(0))
+    previous = jax.config.jax_enable_x64
+    jax.config.update("jax_enable_x64", True)
+    try:
+        np.testing.assert_allclose(
+            sr.scrps_ensemble(jnp.asarray(y), jnp.asarray(x)),
+            reference(y, x),
+            rtol=3e-6,
+        )
+    finally:
+        jax.config.update("jax_enable_x64", previous)
