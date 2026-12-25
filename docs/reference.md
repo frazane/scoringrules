@@ -17,6 +17,7 @@ Univariate
     :toctree: generated
 
     crps_ensemble
+    scrps_ensemble
     twcrps_ensemble
     owcrps_ensemble
     vrcrps_ensemble

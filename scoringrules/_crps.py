@@ -4,6 +4,7 @@ from scoringrules.backend import get_namespace
 from scoringrules.core import crps, stats
 from scoringrules.core.utils import (
     estimator_check,
+    asarray_matching,
     univariate_array_check,
     univariate_weight_check,
     uv_outcome_weights,
@@ -150,6 +151,112 @@ def crps_ensemble(
     if ens_w is None:
         return crps.ensemble(obs, fct, estimator, xp=xp)
     return crps.ensemble_w(obs, fct, ens_w, estimator, xp=xp)
+
+
+def scrps_ensemble(
+    obs: "ArrayLike",
+    fct: "Array",
+    m_axis: int = -1,
+) -> "Array":
+    r"""Scaled CRPS for an equally weighted empirical ensemble.
+
+    Uses the negative of the score in Bolin and Wallin (2023), following
+    the package's lower-is-better convention. For independent draws
+    :math:`X,X'\sim F`, put :math:`A=E|X-y|` and :math:`D=E|X-X'|`.
+    The loss is :math:`A/D+\tfrac12\log D`. Here both expectations are
+    evaluated under the empirical ensemble distribution (diagonal
+    terms are included). The score is undefined for zero dispersion;
+    these cases return NaN, as do nonfinite observations/members.
+    At least two ensemble members are required. Joint positive rescaling
+    by c shifts the score by 0.5 log(c), rather than leaving its value
+    unchanged. Numerical results for subnormal inputs are backend-dependent
+    because some array frameworks flush such values to zero.
+
+    Parameters
+    ----------
+    obs : array_like
+        Observations with the same shape as fct with m_axis removed.
+    fct : array_like
+        Forecast ensemble.
+    m_axis : int
+        Ensemble axis.
+
+    References
+    ----------
+    Bolin D, Wallin J (2023). Local scale invariance and robustness of
+    proper scoring rules. Statistical Science 38(3).
+    doi:10.1214/22-STS864.
+    """
+    xp = get_namespace(obs, fct)
+    obs, fct = asarray_matching(obs, fct, xp=xp)
+    if not -fct.ndim <= m_axis < fct.ndim:
+        raise ValueError("m_axis is out of range for the ensemble.")
+    obs, fct = univariate_array_check(obs, fct, m_axis, xp=xp)
+    if xp.isdtype(obs.dtype, "complex floating") or xp.isdtype(
+        fct.dtype, "complex floating"
+    ):
+        raise ValueError("SCRPS requires real-valued observations and forecasts.")
+    m = fct.shape[-1]
+    if m < 2:
+        raise ValueError("SCRPS requires at least two ensemble members.")
+    dtype = xp.result_type(xp.float_dtype(obs), xp.float_dtype(fct), xp.float32)
+    obs = xp.astype(obs, dtype, copy=False)
+    fct = xp.astype(fct, dtype, copy=False)
+    valid = xp.isfinite(obs) & xp.all(xp.isfinite(fct), axis=-1)
+    fct = xp.where(valid[..., None], fct, 0.0)
+    obs = xp.where(valid, obs, 0.0)
+
+    # The adjacent sorted gaps count the number of pairs spanning each gap.
+    # This avoids forming a quadratic matrix and avoids cancellation
+    # from sums of signed order-statistic moments.
+    ordered = xp.sort(fct, axis=-1, stable=False)
+    i = xp.arange(1, m, dtype=dtype, device=xp.device(fct)) / m
+    coeff = 2 * i * (1 - i)
+    # Scale forecast spread separately from the forecast-observation error.
+    # A distant observation must not hide very small ensemble differences.
+    tiny = xp.finfo(dtype).tiny
+    # Include a margin for weighting a gap of one ULP at the scale boundary.
+    cutoff = tiny * max(8, 2 * m) / xp.finfo(dtype).eps
+    device = xp.device(fct)
+    # Some namespaces default scalar-only where() branches to float32.
+    # Preserve the forecast dtype, especially for float64's much smaller tiny.
+    tiny_value = xp.asarray(tiny, dtype=dtype, device=device)
+    one = xp.asarray(1.0, dtype=dtype, device=device)
+    four = xp.asarray(4.0, dtype=dtype, device=device)
+
+    def scale_for(magnitude):
+        return xp.where(
+            magnitude > xp.finfo(dtype).max / 4,
+            four,
+            xp.where((magnitude > 0) & (magnitude <= cutoff), tiny_value, one),
+        )
+
+    forecast_magnitude = xp.max(xp.abs(fct), axis=-1)
+    spread_scale = scale_for(forecast_magnitude)
+    error_scale = scale_for(xp.maximum(forecast_magnitude, xp.abs(obs)))
+    normalized = ordered / spread_scale[..., None]
+    delta = normalized[..., 1:] - normalized[..., :-1]
+    spread = xp.sum(coeff * delta, axis=-1)
+    error = xp.sum(
+        xp.abs(obs[..., None] / error_scale[..., None] - fct / error_scale[..., None])
+        / m,
+        axis=-1,
+    )
+    valid = valid & (spread > 0) & xp.isfinite(spread)
+    safe = xp.where(valid, spread, one)
+    same_scale = error_scale == spread_scale
+    numerator_scale = xp.where(same_scale, one, error_scale)
+    denominator_scale = xp.where(same_scale, one, spread_scale)
+    # Apply the tiny denominator before dividing by the normalized spread
+    # when doing so cannot overflow. This avoids a subnormal intermediate.
+    predivide = (denominator_scale == tiny_value) & (
+        error <= xp.finfo(dtype).max * tiny
+    )
+    error = error / xp.where(predivide, denominator_scale, one)
+    denominator_scale = xp.where(predivide, one, denominator_scale)
+    ratio = (error / safe * numerator_scale) / denominator_scale
+    score = ratio + 0.5 * (xp.log(safe) + xp.log(spread_scale))
+    return xp.where(valid, score, float("nan"))
 
 
 def twcrps_ensemble(
@@ -2588,6 +2695,7 @@ def crps_uniform(
 
 __all__ = [
     "crps_ensemble",
+    "scrps_ensemble",
     "twcrps_ensemble",
     "owcrps_ensemble",
     "vrcrps_ensemble",
