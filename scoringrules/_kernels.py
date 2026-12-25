@@ -28,6 +28,110 @@ if tp.TYPE_CHECKING:
 _KS_ESTIMATORS = ("nrg", "fair", "akr", "akr_circperm")
 
 
+def kernel_score_ensemble(
+    obs: "ArrayLike",
+    fct: "Array",
+    m_axis: int = -1,
+    *,
+    kernel: tp.Callable,
+    estimator: str = "nrg",
+) -> "Array":
+    """Compute an unweighted univariate ensemble score for a custom kernel.
+
+    The score is -E k(X,y) + E k(X,X')/2 + k(y,y)/2.
+    The kernel must be symmetric and satisfy the properties needed for a proper
+    scoring rule; this function does not check them. The callable must accept
+    broadcastable arrays and the keyword xp, returning a real floating array
+    with their broadcast shape from the same array framework. For example,
+    lambda x, y, *, xp: xp.exp(-0.5 * (x-y)**2) gives the Gaussian kernel score.
+
+    Observations must match forecasts with the member axis removed. Members
+    receive equal weight. The empirical ("nrg") estimator includes diagonal
+    pairs; the fair ("fair") estimator excludes them and requires two members.
+    NaNs in either input propagate. The custom kernel uses the array path on
+    all backends, including NumPy when numba is enabled. Computation uses at
+    least float32 precision. This exact algorithm
+    uses quadratic memory in the number of members.
+    """
+    if estimator not in ("nrg", "fair"):
+        raise ValueError("estimator must be 'nrg' or 'fair'")
+    if not callable(kernel):
+        raise TypeError("kernel must be callable")
+
+    xp = get_namespace(obs, fct)
+    obs, fct = asarray_matching(obs, fct, xp=xp)
+    if not -fct.ndim <= m_axis < fct.ndim:
+        raise ValueError("member axis is out of bounds")
+    obs, fct = univariate_array_check(obs, fct, m_axis, xp=xp)
+    if not all(xp.isdtype(x.dtype, ("real floating", "integral")) for x in (obs, fct)):
+        raise TypeError("observations and forecasts must be real numeric arrays")
+    dtype = xp.result_type(xp.float_dtype(obs), xp.float_dtype(fct), xp.float32)
+    obs, fct = xp.astype(obs, dtype, copy=False), xp.astype(fct, dtype, copy=False)
+    members = fct.shape[-1]
+    if members == 0 or (estimator == "fair" and members < 2):
+        raise ValueError("empty ensemble or insufficient members for fair estimator")
+
+    def evaluate(a, b, shape):
+        result = kernel(a, b, xp=xp)
+        if not hasattr(result, "shape") or result.shape != shape:
+            raise ValueError("kernel must return the broadcast input shape")
+        if get_namespace(result)._xp is not xp._xp:
+            raise ValueError("kernel must return an array from the input framework")
+        if not xp.isdtype(result.dtype, "real floating"):
+            raise TypeError("kernel must return real floating values")
+        return xp.astype(result, xp.result_type(result.dtype, dtype), copy=False)
+
+    cross = evaluate(obs[..., None], fct, fct.shape)
+    pair = evaluate(fct[..., None], fct[..., None, :], fct.shape + (members,))
+    self_obs = evaluate(obs, obs, obs.shape)
+    if estimator == "fair":
+        idx = xp.arange(members, device=xp.device(fct))
+        pair = xp.where(idx[:, None] != idx[None, :], pair, 0.0)
+        denominator = members * (members - 1)
+    else:
+        denominator = members**2
+    # Normalize before summation to avoid overflow for large kernel values.
+    pair_mean = xp.sum(pair / denominator, axis=(-1, -2))
+    cross_mean = xp.sum(cross / members, axis=-1)
+    score = -cross_mean + 0.5 * pair_mean + 0.5 * self_obs
+    invalid = xp.isnan(obs) | xp.any(xp.isnan(fct), axis=-1)
+    return xp.where(
+        invalid,
+        xp.asarray(float("nan"), dtype=score.dtype, device=xp.device(score)),
+        score,
+    )
+
+
+def crps_circular_ensemble(
+    obs: "ArrayLike",
+    fct: "Array",
+    m_axis: int = -1,
+    *,
+    estimator: str = "nrg",
+) -> "Array":
+    """Compute circular CRPS for an unweighted ensemble of angles in radians.
+
+    The circular CRPS uses shortest angular distance in place of absolute
+    difference (Grimit et al., 2006, doi:10.1256/qj.05.235, Eq. 7).
+    The empirical estimator includes all ensemble pairs; the fair estimator
+    excludes self-pairs. Angles differing by full turns are equivalent up to
+    floating-point precision. NaN or infinite angles yield NaN. This uses the
+    custom kernel array path and quadratic ensemble memory.
+    """
+
+    def angular_kernel(x, y, *, xp):
+        # Avoid invalid arithmetic on infinities while preserving NaN propagation.
+        x = xp.where(xp.isfinite(x), x, float("nan"))
+        y = xp.where(xp.isfinite(y), y, float("nan"))
+        # Take the magnitude before the modulo to retain tiny distances.
+        d = xp.remainder(xp.abs(x - y), 2 * xp.pi)
+        return -xp.minimum(d, 2 * xp.pi - d)
+
+    return kernel_score_ensemble(
+        obs, fct, m_axis=m_axis, kernel=angular_kernel, estimator=estimator
+    )
+
+
 def gksuv_ensemble(
     obs: "ArrayLike",
     fct: "Array",
@@ -708,6 +812,8 @@ def vrgksmv_ensemble(
 
 
 __all__ = [
+    "kernel_score_ensemble",
+    "crps_circular_ensemble",
     "gksuv_ensemble",
     "twgksuv_ensemble",
     "owgksuv_ensemble",
