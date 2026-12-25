@@ -4,7 +4,7 @@ import pytest
 
 import scoringrules as sr
 
-from ._parity import MV_CASES, mv_ensemble_inputs, mv_w_func
+from ._parity import MV_CASES, MV_NAN_CASES, mv_ensemble_inputs, mv_w_func
 from .conftest import assert_inferred
 
 
@@ -94,15 +94,14 @@ def test_twvariogram_score_correctness(native):
     np.testing.assert_allclose(res, 0.04856366, rtol=1e-6)
 
 
-# no nan_policy: "nan_propagate" checks that NaN propagates
-@pytest.mark.parametrize("case", [*MV_CASES, "nan_propagate"])
+@pytest.mark.parametrize("case", [*MV_CASES, *MV_NAN_CASES])
 @pytest.mark.parametrize("M", [6, 7])
 @pytest.mark.parametrize("weighted", [False, True], ids=["uw", "w"])
 @pytest.mark.parametrize("score", ["owvs_ensemble", "vrvs_ensemble"])
 def test_weighted_variogram_paths_agree(score, weighted, M, case, paths_agree):
     obs, fct, kwargs = mv_ensemble_inputs(case, M, weighted)
-    kwargs.pop("nan_policy", None)
-    paths_agree(getattr(sr, score), obs, fct, mv_w_func, **kwargs)
+    raises = ValueError if case == "nan_raise" else None
+    paths_agree(getattr(sr, score), obs, fct, mv_w_func, raises=raises, **kwargs)
 
 
 # p = 1 and 2 take the abs / square branch of the gufuncs, 1.5 the pow branch

@@ -3,7 +3,7 @@ import pytest
 
 import scoringrules as sr
 
-from ._parity import MV_CASES, mv_ensemble_inputs, mv_v_func, mv_w_func
+from ._parity import MV_CASES, MV_NAN_CASES, mv_ensemble_inputs, mv_v_func, mv_w_func
 from .conftest import assert_inferred
 
 
@@ -115,17 +115,71 @@ def test_variogram_score_correctness(estimator, native):
         np.testing.assert_allclose(res, expected, atol=1e-6)
 
 
-# the variogram scores have no nan_policy: "nan_propagate" checks that NaN propagates
-@pytest.mark.parametrize("case", [*MV_CASES, "nan_propagate"])
+@pytest.mark.parametrize(
+    "score", ["vs_ensemble", "twvs_ensemble", "owvs_ensemble", "vrvs_ensemble"]
+)
+def test_variogram_nan_policy(score, native):
+    fn = native(getattr(sr, score))
+    obs = np.array([[1.0, 2.0]])
+    fct = np.array([[[1.0, 2.0]], [[np.nan, 10.0]], [[2.0, 11.0]], [[3.0, 5.0]]])
+    weights = np.array([[1.0], [4.0], [3.0], [np.nan]])
+    kwargs = {"m_axis": 0}
+    if score == "twvs_ensemble":
+        kwargs["v_func"] = lambda x: (x > 5) * 1.0
+    elif score != "vs_ensemble":
+        # Valid on the data, but not on the zero vector used for omitted members.
+        kwargs["w_func"] = lambda x: 1 / x[0]
+
+    assert np.isnan(np.asarray(fn(obs, fct, ens_w=weights, **kwargs))).all()
+    with pytest.raises(ValueError, match="NaN"):
+        fn(obs, fct, ens_w=weights, nan_policy="raise", **kwargs)
+    kept = [0, 2]
+    expected = fn(obs, fct[kept], ens_w=weights[kept], **kwargs)
+    actual = fn(obs, fct, ens_w=weights, nan_policy="omit", **kwargs)
+    np.testing.assert_allclose(np.asarray(actual), np.asarray(expected), rtol=1e-5)
+
+
+def test_twvs_projected_variables(native):
+    fn = native(sr.twvs_ensemble)
+    obs = np.array([1.0, 2.0, 9.0])
+    fct = np.array([[2.0, 5.0, 1.0], [4.0, 9.0, np.nan], [4.0, 4.0, 4.0]])
+
+    def project(x):
+        return x[..., :2]
+
+    actual = fn(obs, fct, project, nan_policy="omit")
+    expected = fn(obs, fct[[0, 2]], project)
+    np.testing.assert_allclose(np.asarray(actual), np.asarray(expected), rtol=1e-5)
+
+
+def test_variogram_omit_rejects_broadcast_weights():
+    with pytest.raises(ValueError, match="Shape of weights"):
+        sr.vs_ensemble(
+            np.ones((2, 3)),
+            np.ones((2, 5, 3)),
+            ens_w=np.ones((1, 5)),
+            nan_policy="omit",
+        )
+
+
+@pytest.mark.parametrize("case", [*MV_CASES, *MV_NAN_CASES])
 @pytest.mark.parametrize("M", [6, 7])
 @pytest.mark.parametrize("weighted", [False, True], ids=["uw", "w"])
 @pytest.mark.parametrize("estimator", ESTIMATORS)
 @pytest.mark.parametrize("score", ["vs_ensemble", "twvs_ensemble"])
 def test_variogram_paths_agree(score, estimator, weighted, M, case, paths_agree):
     obs, fct, kwargs = mv_ensemble_inputs(case, M, weighted)
-    kwargs.pop("nan_policy", None)
+    raises = ValueError if case == "nan_raise" else None
     args = (mv_v_func,) if score == "twvs_ensemble" else ()
-    paths_agree(getattr(sr, score), obs, fct, *args, estimator=estimator, **kwargs)
+    paths_agree(
+        getattr(sr, score),
+        obs,
+        fct,
+        *args,
+        estimator=estimator,
+        raises=raises,
+        **kwargs,
+    )
 
 
 # p = 1 and 2 take the abs / square branch of the gufuncs, 1.5 the pow branch

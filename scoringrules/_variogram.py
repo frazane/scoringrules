@@ -1,5 +1,7 @@
 import typing as tp
 
+from array_api_compat import is_numpy_array
+
 from scoringrules._dispatch import (
     gufunc_inputs_supported,
     resolve_backend_arg,
@@ -8,16 +10,16 @@ from scoringrules._dispatch import (
 from scoringrules.backend import get_namespace
 from scoringrules.core import variogram
 from scoringrules.core.utils import (
+    apply_nan_policy_ens_mv,
     asarray_like,
     estimator_check,
     multivariate_array_check,
     multivariate_weight_check,
-    mv_weighted_score_chain,
     mv_weighted_score_weights,
 )
 
 if tp.TYPE_CHECKING:
-    from scoringrules.core.typing import Array, Backend
+    from scoringrules.core.typing import Array, Backend, NanPolicy
 
 
 def _dimension_weights(w, obs, fct, *, xp):
@@ -44,6 +46,7 @@ def vs_ensemble(
     ens_w: "Array" = None,
     p: float = 0.5,
     estimator: str = "nrg",
+    nan_policy: "NanPolicy" = "propagate",
     backend: "Backend" = None,
 ) -> "Array":
     r"""Compute the Variogram Score for a finite multivariate ensemble.
@@ -78,6 +81,11 @@ def vs_ensemble(
         The order of the Variogram Score. Typical values are 0.5, 1.0 or 2.0. Defaults to 0.5.
     estimator : str
         The variogram score estimator to be used.
+    nan_policy : {'propagate', 'omit', 'raise'}, default 'propagate'
+        A NaN in any variable or ensemble weight invalidates the member.
+        'propagate' lets NaNs propagate, 'omit' gives invalid members zero
+        weight and renormalises the rest, and 'raise' errors on NaNs.
+        Missing observations are not omitted.
     backend : str, optional
         Deprecated, removed in 1.0. The array framework is inferred from the inputs;
         use ``scoringrules.set_config`` or ``scoringrules.config_context`` to control
@@ -108,10 +116,13 @@ def vs_ensemble(
     numba = use_numba(("vs_ensemble", estimator), backend, obs, fct, aux=(w, ens_w, p))
     xp = get_namespace(obs, fct)
     obs, fct = multivariate_array_check(obs, fct, m_axis, v_axis, xp=xp)
+    obs, fct, ens_w = apply_nan_policy_ens_mv(
+        obs, fct, nan_policy, ens_w, m_axis=m_axis, v_axis=v_axis, xp=xp
+    )
     w = _dimension_weights(w, obs, fct, xp=xp)
     if ens_w is not None:
-        # no nan-policy step moved the weights: pass the caller's layout
-        ens_w = multivariate_weight_check(ens_w, fct, m_axis, v_axis, xp=xp)
+        # The NaN policy already moved the ensemble axis last.
+        ens_w = multivariate_weight_check(ens_w, fct, -2, -1, xp=xp)
 
     if numba:
         estimator_check(estimator, _VS_ESTIMATORS)
@@ -134,6 +145,7 @@ def twvs_ensemble(
     ens_w: "Array" = None,
     p: float = 0.5,
     estimator: str = "nrg",
+    nan_policy: "NanPolicy" = "propagate",
     backend: "Backend" = None,
 ) -> "Array":
     r"""Compute the Threshold-Weighted Variogram Score (twVS) for a finite multivariate ensemble.
@@ -170,6 +182,11 @@ def twvs_ensemble(
         The order of the Variogram Score. Typical values are 0.5, 1.0 or 2.0. Defaults to 0.5.
     estimator : str
         The variogram score estimator to be used.
+    nan_policy : {'propagate', 'omit', 'raise'}, default 'propagate'
+        A NaN in any variable or ensemble weight invalidates the member.
+        'propagate' lets NaNs propagate, 'omit' gives invalid members zero
+        weight and renormalises the rest, and 'raise' errors on NaNs.
+        Missing observations are not omitted.
     backend : str, optional
         Deprecated, removed in 1.0. The array framework is inferred from the inputs;
         use ``scoringrules.set_config`` or ``scoringrules.config_context`` to control
@@ -199,7 +216,23 @@ def twvs_ensemble(
     """
     # warns here, at the user's call; the score called below does not
     backend = resolve_backend_arg(backend)
-    obs, fct = mv_weighted_score_chain(obs, fct, v_func)
+    xp = get_namespace(obs, fct)
+
+    def chain(x, axis):
+        # An indicator may turn NaN into False, and a projection may drop
+        # the affected variable. Retain missingness for the whole vector.
+        mask = xp.isnan(xp.asarray(x))
+        transformed = v_func(x)
+        if is_numpy_array(mask) and not xp.any(mask):
+            return transformed
+        return xp.where(
+            xp.any(mask, axis=axis, keepdims=True), float("nan"), transformed
+        )
+
+    ndim = xp.asarray(fct).ndim
+    m = m_axis if m_axis >= 0 else ndim + m_axis
+    v = v_axis if v_axis >= 0 else ndim + v_axis
+    obs, fct = chain(obs, v - (m < v)), chain(fct, v)
     return vs_ensemble(
         obs,
         fct,
@@ -209,8 +242,17 @@ def twvs_ensemble(
         ens_w=ens_w,
         p=p,
         estimator=estimator,
+        nan_policy=nan_policy,
         backend=backend,
     )
+
+
+def _outcome_weights(obs, fct, w_func, ens_w, nan_policy, *, xp):
+    if nan_policy == "omit":
+        # The zero placeholders may be outside the domain of w_func. Evaluate
+        # it at the observation instead for members carrying no weight.
+        fct = xp.where(ens_w[..., None] == 0, obs[..., None, :], fct)
+    return mv_weighted_score_weights(obs, fct, w_func, xp=xp)
 
 
 def owvs_ensemble(
@@ -223,6 +265,7 @@ def owvs_ensemble(
     *,
     ens_w: "Array" = None,
     p: float = 0.5,
+    nan_policy: "NanPolicy" = "propagate",
     backend: "Backend" = None,
 ) -> "Array":
     r"""Compute the Outcome-Weighted Variogram Score (owVS) for a finite multivariate ensemble.
@@ -262,6 +305,11 @@ def owvs_ensemble(
         Default is equal weighting. Weights are normalised so that they sum to one across the ensemble members.
     p : float
         The order of the Variogram Score. Typical values are 0.5, 1.0 or 2.0. Defaults to 0.5.
+    nan_policy : {'propagate', 'omit', 'raise'}, default 'propagate'
+        A NaN in any variable or ensemble weight invalidates the member.
+        'propagate' lets NaNs propagate, 'omit' gives invalid members zero
+        weight and renormalises the rest, and 'raise' errors on NaNs.
+        Missing observations are not omitted.
     backend : str, optional
         Deprecated, removed in 1.0. The array framework is inferred from the inputs;
         use ``scoringrules.set_config`` or ``scoringrules.config_context`` to control
@@ -286,11 +334,14 @@ def owvs_ensemble(
     numba = use_numba("owvs_ensemble", backend, obs, fct, aux=(w, ens_w, p))
     xp = get_namespace(obs, fct)
     obs, fct = multivariate_array_check(obs, fct, m_axis, v_axis, xp=xp)
-    obs_w, fct_w = mv_weighted_score_weights(obs, fct, w_func, xp=xp)
+    obs, fct, ens_w = apply_nan_policy_ens_mv(
+        obs, fct, nan_policy, ens_w, m_axis=m_axis, v_axis=v_axis, xp=xp
+    )
+    obs_w, fct_w = _outcome_weights(obs, fct, w_func, ens_w, nan_policy, xp=xp)
     numba = numba and gufunc_inputs_supported(obs_w, fct_w)  # e.g. masked w_func output
     w = _dimension_weights(w, obs, fct, xp=xp)
     if ens_w is not None:
-        ens_w = multivariate_weight_check(ens_w, fct, m_axis, v_axis, xp=xp)
+        ens_w = multivariate_weight_check(ens_w, fct, -2, -1, xp=xp)
 
     if numba:
         if ens_w is None:
@@ -313,6 +364,7 @@ def vrvs_ensemble(
     *,
     ens_w: "Array" = None,
     p: float = 0.5,
+    nan_policy: "NanPolicy" = "propagate",
     backend: "Backend" = None,
 ) -> "Array":
     r"""Compute the Vertically Re-scaled Variogram Score (vrVS) for a finite multivariate ensemble.
@@ -354,6 +406,11 @@ def vrvs_ensemble(
         Default is equal weighting. Weights are normalised so that they sum to one across the ensemble members.
     p : float
         The order of the Variogram Score. Typical values are 0.5, 1.0 or 2.0. Defaults to 0.5.
+    nan_policy : {'propagate', 'omit', 'raise'}, default 'propagate'
+        A NaN in any variable or ensemble weight invalidates the member.
+        'propagate' lets NaNs propagate, 'omit' gives invalid members zero
+        weight and renormalises the rest, and 'raise' errors on NaNs.
+        Missing observations are not omitted.
     backend : str, optional
         Deprecated, removed in 1.0. The array framework is inferred from the inputs;
         use ``scoringrules.set_config`` or ``scoringrules.config_context`` to control
@@ -378,11 +435,14 @@ def vrvs_ensemble(
     numba = use_numba("vrvs_ensemble", backend, obs, fct, aux=(w, ens_w, p))
     xp = get_namespace(obs, fct)
     obs, fct = multivariate_array_check(obs, fct, m_axis, v_axis, xp=xp)
-    obs_w, fct_w = mv_weighted_score_weights(obs, fct, w_func, xp=xp)
+    obs, fct, ens_w = apply_nan_policy_ens_mv(
+        obs, fct, nan_policy, ens_w, m_axis=m_axis, v_axis=v_axis, xp=xp
+    )
+    obs_w, fct_w = _outcome_weights(obs, fct, w_func, ens_w, nan_policy, xp=xp)
     numba = numba and gufunc_inputs_supported(obs_w, fct_w)  # e.g. masked w_func output
     w = _dimension_weights(w, obs, fct, xp=xp)
     if ens_w is not None:
-        ens_w = multivariate_weight_check(ens_w, fct, m_axis, v_axis, xp=xp)
+        ens_w = multivariate_weight_check(ens_w, fct, -2, -1, xp=xp)
 
     if numba:
         if ens_w is None:
