@@ -130,3 +130,24 @@ def test_scrps_differentiation(backend, to_backend):
         for v in np.eye(3)
     ]
     np.testing.assert_allclose(g, fd, rtol=3e-5, atol=3e-5)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_scrps_subnormal_spread_with_larger_observation(
+    backend, to_backend, to_backend_float32, dtype
+):
+    info = np.finfo(dtype)
+    gap = info.smallest_subnormal
+    obs = dtype(8 * info.tiny)
+    members = np.array([0, gap], dtype=dtype)
+    # The empirical spread is gap / 2, below the smallest positive value.
+    # Evaluate the ratio and logarithm without rounding that spread to zero.
+    expected = (
+        2 * (float(obs) / float(gap)) - 1 + 0.5 * (np.log(float(gap)) - np.log(2))
+    )
+    convert = to_backend_float32 if dtype == np.float32 else to_backend
+    x = convert(members)
+    if not bool(x[1] > 0):
+        pytest.skip("Backend cannot distinguish the smallest subnormal from zero")
+    actual = sr.scrps_ensemble(convert(np.asarray(obs)), x)
+    np.testing.assert_allclose(np.asarray(actual), expected, rtol=5 * info.eps)
