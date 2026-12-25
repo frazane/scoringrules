@@ -90,6 +90,8 @@ from scoringrules._variogram import (
     vrvs_ensemble,
 )
 from scoringrules._kernels import (
+    kernel_score_ensemble,
+    crps_circular_ensemble,
     gksuv_ensemble,
     twgksuv_ensemble,
     owgksuv_ensemble,
@@ -214,6 +216,8 @@ __all__ = [
     "owvs_ensemble",
     "twvs_ensemble",
     "vrvs_ensemble",
+    "kernel_score_ensemble",
+    "crps_circular_ensemble",
     "gksuv_ensemble",
     "twgksuv_ensemble",
     "owgksuv_ensemble",

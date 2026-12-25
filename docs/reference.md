@@ -20,6 +20,8 @@ Univariate
     twcrps_ensemble
     owcrps_ensemble
     vrcrps_ensemble
+    kernel_score_ensemble
+    crps_circular_ensemble
     gksuv_ensemble
     twgksuv_ensemble
     owgksuv_ensemble
