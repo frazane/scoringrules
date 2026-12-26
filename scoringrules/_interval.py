@@ -108,7 +108,7 @@ def interval_score(
                 f" for alpha of shape {alpha.shape}."
             )
 
-    res = interval.interval_score(obs, lower, upper, alpha)
+    res = interval.interval_score(obs, lower, upper, alpha, xp=xp)
     if alpha.ndim == 1 and alpha.shape[0] == 1:
         res = xp.squeeze(res, axis=-1)
     return res

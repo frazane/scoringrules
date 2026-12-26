@@ -230,6 +230,17 @@ def lazy_gufunc_getattr(package, attrs):
     return __getattr__
 
 
+def score_difference(x, y, alpha, xp):
+    """Subtract without integer wraparound or rounding away small differences."""
+    if not (xp.isdtype(x.dtype, "integral") and xp.isdtype(y.dtype, "integral")):
+        return x - y
+    # For like signs, subtract the smaller value before converting to float so
+    # nearby large integers stay distinct. For opposite signs this can overflow.
+    offset = xp.where((x < 0) == (y < 0), xp.minimum(x, y), 0)
+    dtype = xp.result_type(*(xp.float_dtype(a) for a in (x, y, alpha)))
+    return xp.astype(x - offset, dtype) - xp.astype(y - offset, dtype)
+
+
 def _promote_unsigned(x, other, xp):
     # Ensemble scores subtract observations and members before averaging them.
     if xp.isdtype(x.dtype, "unsigned integer"):
