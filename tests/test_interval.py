@@ -8,6 +8,21 @@ from .conftest import assert_inferred
 N = 100
 
 
+def test_integer_interval_width(backend):
+    xp = pytest.importorskip(
+        {"jax": "jax.numpy", "torch": "torch"}.get(backend, "numpy")
+    )
+    obs = xp.asarray([0, 120, -120], dtype=xp.int8)
+    lower = xp.asarray([-100], dtype=xp.int8)
+    upper = xp.asarray([100], dtype=xp.int8)
+    alpha = xp.asarray([0.5])
+    # The endpoints fit in int8, but the width of 200 does not.
+    score = sr.interval_score(obs, lower, upper, alpha)
+    np.testing.assert_array_equal(np.asarray(score), [200, 280, 280])
+    wis = sr.weighted_interval_score(obs, 0, lower, upper, alpha)
+    np.testing.assert_allclose(np.asarray(wis), [100 / 3, 260 / 3, 260 / 3])
+
+
 def test_interval_score(backend, to_backend):
     fa = to_backend
 
