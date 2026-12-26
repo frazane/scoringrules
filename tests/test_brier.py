@@ -98,6 +98,25 @@ def test_logs(backend, to_backend):
     assert np.allclose(np.asarray(res), [0.6558514, -np.log(0.481)])
 
 
+def test_log_score_small_probabilities(to_backend_float32):
+    p = 1e-8
+    res = sr.log_score(to_backend_float32([1, 0]), to_backend_float32([p, p]))
+    np.testing.assert_allclose(np.asarray(res), [-np.log(p), -np.log1p(-p)], rtol=1e-6)
+
+
+def test_rls_small_probabilities(to_backend_float32):
+    p = 1e-8
+    fct = to_backend_float32([[p, 1 - p], [p, 1 - p]])
+    res = sr.rls_score(to_backend_float32([1, 2]), fct)
+    np.testing.assert_allclose(np.asarray(res), [-np.log(p), -np.log1p(-p)], rtol=1e-6)
+
+
+def test_rls_missing_onehot(to_backend):
+    obs = to_backend([np.nan, np.nan])
+    res = sr.rls_score(obs, to_backend([0.2, 0.8]), onehot=True)
+    assert np.isnan(np.asarray(res))
+
+
 def test_rls(backend, to_backend):
     # test exceptions
     with pytest.raises(ValueError):
@@ -157,6 +176,10 @@ def test_brier_family_grad_torch():
     fct.grad = None
     sr.log_score(obs_b, fct).sum().backward()
     torch.testing.assert_close(fct.grad, -1 / (fct.detach() + obs_b - 1))
+
+    perfect = obs_b.clone().requires_grad_()
+    sr.log_score(obs_b, perfect).sum().backward()
+    torch.testing.assert_close(perfect.grad, 1 - 2 * obs_b)
 
     # finite differences
     for fn, obs, fct in (
