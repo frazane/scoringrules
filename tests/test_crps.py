@@ -741,6 +741,15 @@ def test_crps_binomial(backend, to_backend):
     assert_inferred(res, backend)
     assert_close(res, 8.498957, backend)
 
+    # At p = 1 or p = 0 the forecast is a point mass, so CRPS is absolute error.
+    res = sr.crps_binomial(fa([0, 8, 13, 4]), fa([1, 10, 10, 10]), fa([1, 1, 1, 0]))
+    assert_inferred(res, backend)
+    assert_close(res, [1, 2, 3, 4], backend)
+
+    # A missing probability still propagates when there are no trials.
+    res = sr.crps_binomial(fa(0), fa(0), fa(np.nan))
+    assert np.isnan(np.asarray(res))
+
     # large n: a factorial-based comb gave nan here (200! overflows float64).
     # Expected: sum_k (scipy.stats.binom.cdf(k, 200, 0.4) - 1{50 <= k})^2.
     res = sr.crps_binomial(fa(50), fa(200), fa(0.4))

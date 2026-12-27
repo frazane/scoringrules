@@ -190,9 +190,12 @@ def _binom_pdf(k: "ArrayLike", n: "ArrayLike", prob: "ArrayLike", *, xp) -> "Arr
 
 def _binom_cdf(k: "ArrayLike", n: "ArrayLike", prob: "ArrayLike", *, xp) -> "Array":
     """Cumulative distribution function for the binomial distribution."""
-    return xp.where(
-        k < 0, 0.0, xp.betainc(n - xp.minimum(k, n) + 1e-36, k + 1, 1 - prob)
-    )
+    # Keep both beta shapes positive even where the CDF is known exactly.
+    a = xp.where(k >= n, 1.0, n - k)
+    b = xp.where(k < 0, 1.0, k + 1)
+    cdf = xp.betainc(a, b, 1 - prob)
+    upper = (k >= n) & ~xp.isnan(cdf)
+    return xp.where(k < 0, 0.0, xp.where(upper, 1.0, cdf))
 
 
 def _hypergeo_pdf(k, M, n, N, *, xp):

@@ -29,7 +29,8 @@ $$
 $$
 F_{n, p}(x) =
 \begin{cases}
-    I(n - \lfloor x \rfloor, \lfloor x \rfloor + 1, 1 - p), & x \ge 0, \\
+    I(n - \lfloor x \rfloor, \lfloor x \rfloor + 1, 1 - p), & 0 \le x < n, \\
+    1, & x \ge n, \\
     0, & x < 0,
 \end{cases}
 $$
