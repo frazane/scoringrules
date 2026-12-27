@@ -96,6 +96,24 @@ def test_clogs(backend, fa):
     assert_close(res, 1.420427, backend)
 
 
+@pytest.mark.parametrize("cens", [True, False])
+@pytest.mark.parametrize("members", [2, 3])
+def test_clogs_per_forecast_bounds(backend, fa, cens, members):
+    # With two members, broadcasting over members instead of forecasts
+    # silently changes the scores. With three, the shapes are incompatible.
+    obs = fa([0.0, 3.0])
+    fct = fa([[-1.0, 0.0, 1.0], [1.0, 2.0, 3.0]])[:, :members]
+    a, b = fa([-0.5, 1.0]), fa([1.5, 2.5])
+    result = sr.clogs_ensemble(obs, fct, a, b, bw=0.5, cens=cens)
+    expected = [
+        sr.clogs_ensemble(obs[i], fct[i], a[i], b[i], bw=0.5, cens=cens)
+        for i in range(2)
+    ]
+    assert_inferred(result, backend)
+    assert result.shape == (2,)
+    assert_close(result, expected, backend)
+
+
 def test_beta(backend, fa):
     res = sr.logs_beta(
         fa(np.random.uniform(0, 1, (3, 3))),

@@ -111,9 +111,9 @@ def clogs_ensemble(
         The predicted forecast ensemble, where the ensemble dimension is by default
         represented by the last axis.
     a : array_like
-        The lower bound in the weight function.
+        The lower bound in the weight function, scalar or broadcastable to ``obs``.
     b : array_like
-        The upper bound in the weight function.
+        The upper bound in the weight function, scalar or broadcastable to ``obs``.
     m_axis : int
         The axis corresponding to the ensemble. Default is the last axis.
     bw : array_like
