@@ -37,8 +37,8 @@ def clogs_ensemble(
     a, b, bw, fct, obs = map(xp.asarray, (a, b, bw, fct, obs))
 
     z = (obs[..., None] - fct) / bw
-    a_z = (a - fct) / bw
-    b_z = (b - fct) / bw
+    a_z = (a[..., None] - fct) / bw
+    b_z = (b[..., None] - fct) / bw
 
     dens = _norm_pdf(z, xp=xp) / bw
     dens = xp.mean(dens, axis=-1)
