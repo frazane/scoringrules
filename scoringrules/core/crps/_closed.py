@@ -203,7 +203,8 @@ def csg0(
 ) -> "Array":
     """Compute the CRPS for the censored, shifted gamma distribution."""
     obs, shape, rate, shift = map(xp.asarray, (obs, shape, rate, shift))
-    obs_shifted = obs + shift
+    obs_pos = xp.maximum(obs, xp.zeros_like(obs))
+    obs_shifted = obs_pos + shift
     F_ab_shifted = _gamma_cdf(obs_shifted, shape, rate, xp=xp)
     F_2ab_2d = _gamma_cdf(2 * shift, 2 * shape, rate, xp=xp)
     F_ab_d = _gamma_cdf(shift, shape, rate, xp=xp)
@@ -216,6 +217,7 @@ def csg0(
         * (1 - F_2ab_2d)
         + shape / rate * (1 + 2 * F_ab_d * F_ab1_d - F_ab_d**2 - 2 * F_ab1_shifted)
         - shift * F_ab_d**2
+        + (obs_pos - obs)
     )
     return s
 
