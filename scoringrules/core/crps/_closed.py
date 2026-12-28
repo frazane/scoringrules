@@ -443,8 +443,8 @@ def gtct(
 
     I_u = xp.where(u_inf, 1.0, xp.betainc(1 / 2, df - 1 / 2, (u**2) / (df + u**2)))
     I_l = xp.where(l_inf, 1.0, xp.betainc(1 / 2, df - 1 / 2, (l**2) / (df + l**2)))
-    sgn_u = xp.where(u_inf, 1.0, (u / xp.abs(u)))
-    sgn_l = xp.where(l_inf, -1.0, (l / xp.abs(l)))
+    sgn_u = xp.where(u_inf, 1.0, xp.sign(u))
+    sgn_l = xp.where(l_inf, -1.0, xp.sign(l))
     H_u = (sgn_u * I_u + 1) / 2
     H_l = (sgn_l * I_l + 1) / 2
 

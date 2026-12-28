@@ -1228,6 +1228,28 @@ def test_crps_ct(backend, to_backend):
     assert_close(res, np.asarray(res0), backend)
 
 
+@pytest.mark.parametrize(
+    "score, obs, bounds, expected",
+    [
+        (sr.crps_tt, 3.1, (2.0, np.inf), 0.2531595051),
+        (sr.crps_tt, 0.9, (-np.inf, 2.0), 0.2531595051),
+        (sr.crps_ct, 3.1, (2.0, np.inf), 0.4838107304),
+        (sr.crps_ct, 0.9, (-np.inf, 2.0), 0.4838107304),
+        (sr.crps_gtct, 3.1, (2.0, 4.0, 0.1, 0.2), 0.2385931942),
+        (sr.crps_gtct, 0.9, (-1.0, 2.0, 0.1, 0.2), 0.3008953133),
+    ],
+)
+def test_crps_bounded_t_bound_at_location(
+    score, obs, bounds, expected, backend, to_backend
+):
+    if backend == "torch":
+        pytest.skip("betainc has no native torch implementation")
+
+    # expected values from numerical integration of the CRPS
+    args = [to_backend(np.asarray(x)) for x in (obs, 5.0, 2.0, 1.5, *bounds)]
+    assert_close(score(*args), expected, backend)
+
+
 def test_crps_hypergeometric(backend, to_backend):
     def fa(x):
         return to_backend(np.asarray(x, dtype=float))
