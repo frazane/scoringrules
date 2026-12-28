@@ -861,6 +861,13 @@ def test_crps_csg0(backend, to_backend):
     assert_inferred(res, backend)
     assert_close(res, expected, backend)
 
+    # observations below zero, the point at which the distribution is censored
+    res = sr.crps_csg0(
+        fa([-0.2, -1.0]), shape=fa(shape), rate=fa(rate), shift=fa(shift)
+    )
+    assert_inferred(res, backend)
+    assert_close(res, [0.2138820, 1.0138820], backend)
+
     with pytest.raises(ValueError):
         sr.crps_csg0(
             fa(obs),
