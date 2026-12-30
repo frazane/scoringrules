@@ -236,6 +236,12 @@ def univariate_array_check(obs, fct, m_axis, xp):
     _shape_compatibility_check(obs, fct, m_axis)
     if m_axis != _M_AXIS_UV:
         fct = xp.moveaxis(fct, m_axis, _M_AXIS_UV)
+    # Integer subtraction can wrap before score calculations. Promote both
+    # inputs to the backend's default floating dtype before arithmetic.
+    if xp.isdtype(obs.dtype, "integer"):
+        obs = xp.astype(obs, xp.float_dtype(obs))
+    if xp.isdtype(fct.dtype, "integer"):
+        fct = xp.astype(fct, xp.float_dtype(fct))
     return obs, fct
 
 
