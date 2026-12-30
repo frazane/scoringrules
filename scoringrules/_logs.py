@@ -1009,7 +1009,7 @@ def logs_t(
         Degrees of freedom parameter of the forecast t distribution.
     location : array_like
         Location parameter of the forecast t distribution.
-    sigma : array_like
+    scale : array_like
         Scale parameter of the forecast t distribution.
     backend : str, optional
         Deprecated, removed in 1.0. The array framework is inferred from the inputs;
