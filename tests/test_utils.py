@@ -36,3 +36,13 @@ def test_uv_helpers_on_numpy_inputs():
     )
     np.testing.assert_array_equal(m_xp, (~np.isnan(fct_nan)).astype(float))
     np.testing.assert_array_equal(f_xp, np.where(np.isnan(fct_nan), 0.0, fct_nan))
+
+
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint16, np.int8, np.int16])
+def test_univariate_array_check_promotes_integer_inputs(dtype):
+    obs = np.array([1, 5], dtype=dtype)
+    fct = np.array([[0, 2, 9], [3, 4, 8]], dtype=dtype)
+    xp = get_namespace(obs, fct)
+    obs_xp, fct_xp = utils.univariate_array_check(obs, fct, -1, xp=xp)
+    assert np.issubdtype(np.asarray(obs_xp).dtype, np.floating)
+    assert np.issubdtype(np.asarray(fct_xp).dtype, np.floating)
