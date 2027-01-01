@@ -717,3 +717,10 @@ def test_tt_grad_jax():
     fd = (f(jnp.asarray(1.2 + eps)) - f(jnp.asarray(1.2 - eps))) / (2 * eps)
     assert jnp.isfinite(g)
     np.testing.assert_allclose(float(g), float(fd), rtol=1e-3)
+
+
+def test_exponential_log_tail():
+    rate = sr.logs_exponential(np.array([400.0]), 2.0)
+    shifted = sr.logs_exponential2(np.array([403.0]), 3.0, 0.5)
+    np.testing.assert_allclose(rate, [800.0 - np.log(2.0)])
+    np.testing.assert_allclose(shifted, rate)
