@@ -98,7 +98,8 @@ def reliability_diagram(
 
 def corp_reliability(obs, fct):
     """CORP reliability via isotonic regression."""
-    prob_argsort = np.argsort(fct)
+    # Within tied forecasts, put events first so that the regression pools them.
+    prob_argsort = np.lexsort((1 - obs, fct))
     x = fct[prob_argsort]
     y = obs[prob_argsort]
     cep = isotonic_regression(y).x
