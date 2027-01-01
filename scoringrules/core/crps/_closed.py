@@ -164,13 +164,11 @@ def twopexponential(
     scale1, scale2, location, obs = map(xp.asarray, (scale1, scale2, location, obs))
     obs = obs - location
     z = xp.abs(obs)
-    c1 = 2 * (scale1**2) / (scale1 + scale2)
-    c2 = 2 * (scale2**2) / (scale1 + scale2)
-    c3 = (scale1**3 + scale2**3) / (2 * (scale1 + scale2) ** 2)
-    s_1 = z + c1 * xp.exp(-z / scale1) - c1 + c3
-    s_2 = z + c2 * xp.exp(-z / scale2) - c2 + c3
-    s = xp.where(obs < 0.0, s_1, s_2)
-    return s
+    # (a**3 + b**3) / (2 * (a + b)**2) = h - 3*a*b/(4*h), h = (a+b)/2.
+    half_sum = 0.5 * scale1 + 0.5 * scale2
+    at_split = half_sum - 0.75 * (scale1 / half_sum) * scale2
+    scale = xp.where(obs < 0.0, scale1, scale2)
+    return z + scale * ((scale / half_sum) * xp.expm1(-z / scale)) + at_split
 
 
 def gamma(

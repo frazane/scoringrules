@@ -801,6 +801,12 @@ def test_crps_exponentialM_does_not_modify_obs(backend, to_backend):
     np.testing.assert_array_equal(np.asarray(obs), [1.0, 2.0])
 
 
+def test_crps_two_piece_scale_equivariance():
+    scales = np.array([2.0**-380, 1.0, 2.0**360])
+    at_split = sr.crps_2pexponential(0.0, scales, 3 * scales, 0.0)
+    np.testing.assert_allclose(at_split / scales, 7 / 8, atol=0)
+
+
 def test_crps_2pexponential(backend, to_backend):
     def fa(x):
         return to_backend(np.asarray(x, dtype=float))
