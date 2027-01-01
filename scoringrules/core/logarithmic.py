@@ -103,9 +103,8 @@ def exponential(obs: "ArrayLike", rate: "ArrayLike", *, xp) -> "Array":
     rate, obs = map(xp.asarray, (rate, obs))
     zind = obs < 0.0
     obs = xp.where(zind, xp.nan, obs)
-    prob = _exp_pdf(obs, rate, xp=xp)
-    s = xp.where(zind, float("inf"), -xp.log(prob))
-    return s
+    # The log density stays representable after the density rounds to zero.
+    return xp.where(zind, float("inf"), rate * obs - xp.log(rate))
 
 
 def exponential2(
@@ -118,13 +117,8 @@ def exponential2(
     """Compute the logarithmic score for the exponential distribution with location and scale parameters."""
     obs, location, scale = map(xp.asarray, (obs, location, scale))
     obs = obs - location  # not in place: obs may be the caller's array (#153)
-    rate = 1 / scale
-
     zind = obs < 0.0
-    obs = xp.where(zind, xp.nan, obs)
-    prob = _exp_pdf(obs, rate, xp=xp)
-    s = xp.where(zind, float("inf"), -xp.log(prob))
-    return s
+    return xp.where(zind, float("inf"), obs / scale + xp.log(scale))
 
 
 def twopexponential(
